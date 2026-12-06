@@ -47,3 +47,4 @@ url-host  README.md  img.shields.io  # badge service of the README header (READM
 url-host  *  cheatsheetseries.owasp.org  # OWASP Logging Cheat Sheet cited by the redaction helper
 url-host  *  developer.atlassian.com  # Jira REST API official documentation
 url-host  *  confluence.atlassian.com  # Atlassian official documentation (Jira personal access tokens)
+url-host  *  nodemailer.com  # nodemailer official documentation (transport interface used by smtp mode)

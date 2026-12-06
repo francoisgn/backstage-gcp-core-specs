@@ -1,0 +1,51 @@
+import { createBackstageNotificationProvider, createSmtpNotificationProvider } from './real';
+
+const msg = { to: ['alice@example.com', 'carol@example.com'], cc: ['bob@example.com'], subject: 'Licence reclaimed', text: 'Unused for 30 days.', link: 'https://backstage.example.com/gca', topic: 'gca.reclaim', severity: 'high' as const };
+
+describe('smtp notifications', () => {
+  it('sends through the injected transport with the link appended', async () => {
+    const sent: any[] = [];
+    const p = createSmtpNotificationProvider({ transport: { sendMail: async m => sent.push(m) }, from: 'backstage@example.com' });
+    expect(await p.send(msg)).toEqual({ status: 'sent', provider: 'smtp' });
+    expect(sent[0]).toEqual({
+      from: 'backstage@example.com',
+      to: ['alice@example.com', 'carol@example.com'],
+      cc: ['bob@example.com'],
+      subject: 'Licence reclaimed',
+      text: 'Unused for 30 days.\n\nhttps://backstage.example.com/gca',
+    });
+  });
+
+  it('never throws and never copies the server text', async () => {
+    const p = createSmtpNotificationProvider({ transport: { sendMail: async () => Promise.reject(new Error('550 alice@example.com rejected')) }, from: 'x@example.com' });
+    const r = await p.send(msg);
+    expect(r).toEqual({ status: 'failed', provider: 'smtp', error: 'SMTP send failed' });
+    expect(await p.send({ ...msg, to: [], cc: [] })).toEqual({ status: 'skipped', provider: 'smtp' });
+  });
+});
+
+describe('Backstage notifications', () => {
+  const users = {
+    findUsersByEmail: async (emails: string[]) =>
+      [
+        { metadata: { name: 'alice', namespace: 'default' }, spec: { profile: { email: 'alice@example.com' } } },
+        { metadata: { name: 'bob', namespace: 'corp' }, spec: { profile: { email: 'bob@example.com' } } },
+      ].filter(u => emails.includes(u.spec.profile.email)),
+  };
+
+  it('maps e-mails to user entities and sends one notification', async () => {
+    const sent: any[] = [];
+    const p = createBackstageNotificationProvider({ sink: () => ({ send: async o => void sent.push(o) }), users });
+    expect(await p.send(msg)).toEqual({ status: 'sent', provider: 'backstage-notifications' });
+    expect(sent[0]).toEqual({
+      recipients: { type: 'entity', entityRef: ['user:corp/bob', 'user:default/alice'] },
+      payload: { title: 'Licence reclaimed', description: 'Unused for 30 days.', link: 'https://backstage.example.com/gca', severity: 'high', topic: 'gca.reclaim' },
+    });
+  });
+
+  it('is failed before the sink is attached, skipped when nobody is in the catalog', async () => {
+    expect((await createBackstageNotificationProvider({ sink: () => undefined, users }).send(msg)).status).toBe('failed');
+    const p = createBackstageNotificationProvider({ sink: () => ({ send: async () => {} }), users });
+    expect((await p.send({ ...msg, to: ['nobody@example.com'], cc: [] })).status).toBe('skipped');
+  });
+});

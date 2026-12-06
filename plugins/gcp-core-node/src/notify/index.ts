@@ -39,3 +39,5 @@ export function createSimulatedNotificationProvider() {
   };
   return provider;
 }
+
+export * from './real';
