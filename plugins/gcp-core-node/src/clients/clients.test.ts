@@ -49,10 +49,13 @@ describe('simulated Cloud Asset', () => {
 });
 
 describe('simulated BigQuery', () => {
-  it('routes SQL to a handler, passes params and caps rows', async () => {
+  it('routes SQL to a handler, passes params and refuses more than maxRows rows', async () => {
     const bq = createSimulatedBigQueryReader([{ match: /FROM usage/, rows: p => [{ n: p.n }, { n: 2 }] }]);
-    expect(await bq.query({ sql: 'SELECT n FROM usage', params: { n: 1 }, maxRows: 1 })).toEqual([{ n: 1 }]);
+    expect(await bq.query({ sql: 'SELECT n FROM usage', params: { n: 1 } })).toEqual([{ n: 1 }, { n: 2 }]);
+    await expect(bq.query({ sql: 'SELECT n FROM usage', params: { n: 1 }, maxRows: 1 })).rejects.toMatchObject({
+      code: 'INVALID_REQUEST',
+    });
     expect(await bq.query({ sql: 'SELECT 1' })).toEqual([]);
-    expect(bq.calls).toHaveLength(2);
+    expect(bq.calls).toHaveLength(3);
   });
 });

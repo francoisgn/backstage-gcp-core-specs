@@ -22,6 +22,12 @@ url-host  *  buymeacoffee.com  # the maintainer's sponsorship link required by S
 url-host  *  www.googleapis.com  # OAuth scope identifier .../auth/cloud-platform, a documented constant
 url-host  plugins/*  cloudresourcemanager.googleapis.com  # Resource Manager service name in Cloud Asset full resource names
 url-host  plugins/*  serviceusage.googleapis.com  # Service Usage API endpoint
+url-host  plugins/*  cloudidentity.googleapis.com  # Cloud Identity Groups API endpoint, a documented constant
+url-host  plugins/*  cloudasset.googleapis.com  # Cloud Asset Inventory API endpoint, a documented constant
+url-host  plugins/*  bigquery.googleapis.com  # BigQuery API endpoint, a documented constant
+url-host  plugins/gcp-core-node/src/auth/adc.test.ts  cloud.google.com  # verbatim google-auth-library NO_ADC_FOUND message under test
+gcp-project-id  *  search  # Resource Manager method name in projects/search (URL path of the official reference)
+gcp-project-id  plugins/*  demo-payments-dev  # simulated project of the default fixture (projects/simulated.ts)
 url-host  plugins/*  storage.googleapis.com  # Cloud Storage service name in a Cloud Asset fixture
 # Synthetic fixtures of the simulators and tests (deterministic demo data, no adopter value).
 gcp-project-id  plugins/*  demo-search-dev  # simulated project of the default fixture (projects/simulated.ts)
