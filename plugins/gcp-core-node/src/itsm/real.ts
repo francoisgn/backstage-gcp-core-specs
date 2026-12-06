@@ -3,11 +3,14 @@ import { GcpCoreError, ItsmRecordInput, ItsmRecordResult, safeErrorSummary } fro
 import { createHeaderAuth } from '../auth/headerAuth';
 import { createGcpHttpClient, FetchLike, GcpHttpClient } from '../auth/http';
 import type { GcpItsmHook } from './index';
+import type { TelemetryRecorder } from '../helpers/telemetry';
 
 /** Test seams shared by the real hooks. */
 export interface HttpSeams {
   fetch?: FetchLike;
   sleep?: (ms: number) => Promise<void>;
+  /** Records one event per outbound call (SUITE §5 "Telemetry"). */
+  telemetry?: TelemetryRecorder;
 }
 
 const trimSlash = (u: string) => u.replace(/\/+$/, '');
@@ -59,7 +62,7 @@ async function safely(fn: () => Promise<ItsmRecordResult>): Promise<ItsmRecordRe
 }
 
 function client(headers: Record<string, string>, seams: HttpSeams): GcpHttpClient {
-  return createGcpHttpClient({ auth: createHeaderAuth(headers), fetch: seams.fetch, sleep: seams.sleep });
+  return createGcpHttpClient({ auth: createHeaderAuth(headers), fetch: seams.fetch, sleep: seams.sleep, telemetry: seams.telemetry });
 }
 
 /**

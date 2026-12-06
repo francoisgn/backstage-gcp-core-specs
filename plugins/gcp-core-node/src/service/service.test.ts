@@ -10,6 +10,8 @@ import {
   readGcpCoreSettings,
 } from './index';
 import { resolverFromLister } from '../projects';
+import { createInMemoryTelemetryRecorder } from '../helpers/telemetry';
+import { createSimulatedAuth } from '../auth/adc';
 import { catalogServiceMock } from '@backstage/plugin-catalog-node/testUtils';
 
 describe('readGcpCoreSettings', () => {
@@ -336,5 +338,35 @@ describe('configured URLs must be HTTPS', () => {
     const local = { ...prod, itsm: { mode: 'webhook', webhook: { url: 'http://localhost:7007/hook' } } };
     expect(() => build(local, 'development')).not.toThrow();
     expect(() => build(local)).toThrow(/must be an https URL/);
+  });
+});
+
+describe('call telemetry', () => {
+  it('every outbound client records through the service recorder, without payloads', async () => {
+    const telemetry = createInMemoryTelemetryRecorder();
+    const fetch = async (url: string) => ({
+      status: 200,
+      ok: true,
+      text: async () => (url.includes('serviceusage') ? '{"services":[]}' : ''),
+    });
+    const core = createGcpCoreService({
+      config: new ConfigReader({ gcpCore: { shadowMode: false, clients: { mode: 'google' }, itsm: { mode: 'webhook', webhook: { url: 'https://hooks.example.com/x', secret: 's' } } } }),
+      logger: mockServices.logger.mock(),
+      overrides: { telemetry, auth: createSimulatedAuth() },
+      fetch,
+    });
+    expect(core.telemetry).toBe(telemetry);
+    await core.clients.serviceUsage.listEnabledServices('demo-a');
+    await core.itsm.recordEvent({ plugin: 'p', action: 'a', actorEmail: 'u@example.com', projectId: 'demo-a', summary: 's', details: {} });
+    expect(telemetry.events.map(e => [e.target, e.outcome])).toEqual([
+      ['serviceusage', 'ok'],
+      ['webhook', 'ok'],
+    ]);
+    expect(JSON.stringify(telemetry.events)).not.toContain('u@example.com');
+  });
+
+  it('purge refuses a retention that is not a number of days', async () => {
+    await expect(createInMemoryTelemetryRecorder().purge(Number.NaN)).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
+    await expect(createInMemoryTelemetryRecorder().purge(-1)).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
   });
 });

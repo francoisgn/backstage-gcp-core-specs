@@ -126,7 +126,7 @@ export function createHttpDirectoryProvider(options: HttpDirectoryOptions): Dire
     if (options.authType === 'header') return { [(options.headerName ?? 'x-api-key').toLowerCase()]: options.token ?? '', accept: 'application/json' };
     return { authorization: `Bearer ${options.token ?? ''}`, accept: 'application/json' };
   };
-  const http = createGcpHttpClient({ auth: createHeaderAuth(headers), fetch: options.fetch, sleep: options.sleep });
+  const http = createGcpHttpClient({ auth: createHeaderAuth(headers), fetch: options.fetch, sleep: options.sleep, telemetry: options.telemetry });
   const get = async (url: string, operation: string): Promise<unknown | undefined> => {
     for (let attempt = 0; ; attempt++) {
       const used = tokens ? await tokens.getToken() : undefined;

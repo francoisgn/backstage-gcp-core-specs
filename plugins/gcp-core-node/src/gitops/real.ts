@@ -82,7 +82,7 @@ function gitlabState(status?: string): PipelineState {
 export function createGitlabGitOpsProvider(
   options: { baseUrl: string; token: string; defaultBranch?: string; shadowMode: boolean } & HttpSeams,
 ): GcpGitOpsProvider {
-  const http: GcpHttpClient = createGcpHttpClient({ auth: createHeaderAuth(gitlabHeaders(options.token)), fetch: options.fetch, sleep: options.sleep });
+  const http: GcpHttpClient = createGcpHttpClient({ auth: createHeaderAuth(gitlabHeaders(options.token)), fetch: options.fetch, sleep: options.sleep, telemetry: options.telemetry });
   const api = `${trimSlash(options.baseUrl)}/api/v4`;
   const project = (repo: string) => `${api}/projects/${encodeURIComponent(repo)}`;
   const req = <T>(url: string, operation: string, extra: Partial<Parameters<GcpHttpClient['request']>[0]> = {}) =>
@@ -198,7 +198,7 @@ function githubState(runs: Array<{ status?: string; conclusion?: string | null }
 export function createGithubGitOpsProvider(
   options: { apiBaseUrl?: string; token: string; defaultBranch?: string; shadowMode: boolean } & HttpSeams,
 ): GcpGitOpsProvider {
-  const http = createGcpHttpClient({ auth: createHeaderAuth(githubHeaders(options.token)), fetch: options.fetch, sleep: options.sleep });
+  const http = createGcpHttpClient({ auth: createHeaderAuth(githubHeaders(options.token)), fetch: options.fetch, sleep: options.sleep, telemetry: options.telemetry });
   const api = trimSlash(options.apiBaseUrl ?? 'https://api.github.com');
   const repoUrl = (repo: string) => `${api}/repos/${githubRepo(repo)}`;
   const req = <T>(url: string, operation: string, extra: Partial<Parameters<GcpHttpClient['request']>[0]> = {}) =>

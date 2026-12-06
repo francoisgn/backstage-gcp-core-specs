@@ -1,5 +1,6 @@
 import type { Knex } from 'knex';
 import {
+  GcpCoreError,
   TELEMETRY_RETENTION_DAYS,
   TelemetryEvent,
   TelemetryOrigin,
@@ -22,6 +23,11 @@ export interface TelemetryRecorder {
   purge(retentionDays?: number): Promise<number>;
 }
 
+/** Retention must be a finite number of days ≥ 1 (NaN or a negative value would delete everything or nothing). */
+function checkRetention(days: number): void {
+  if (!Number.isFinite(days) || days < 1) throw new GcpCoreError('INVALID_REQUEST', 'telemetry retention must be at least 1 day');
+}
+
 function makeTrack(record: (e: TelemetryEvent) => Promise<void>, now: () => number) {
   return async <T>(
     call: { target: string; operation: string; origin: TelemetryOrigin },
@@ -42,17 +48,19 @@ function makeTrack(record: (e: TelemetryEvent) => Promise<void>, now: () => numb
 }
 
 /** In-memory recorder for tests and simulated mode; `events` is inspectable. */
-export function createInMemoryTelemetryRecorder(options: { now?: () => Date } = {}) {
+export function createInMemoryTelemetryRecorder(options: { now?: () => Date; maxEvents?: number } = {}) {
   const now = options.now ?? (() => new Date());
   const events: Required<TelemetryEvent>[] = [];
   const record = async (event: TelemetryEvent) => {
     events.push({ ...event, occurredAt: event.occurredAt ?? now() });
+    if (options.maxEvents !== undefined && events.length > options.maxEvents) events.splice(0, events.length - options.maxEvents);
   };
   const recorder: TelemetryRecorder & { events: Required<TelemetryEvent>[] } = {
     events,
     record,
     track: makeTrack(record, () => now().getTime()),
     async purge(retentionDays = TELEMETRY_RETENTION_DAYS) {
+      checkRetention(retentionDays);
       const limit = now().getTime() - retentionDays * 86_400_000;
       const before = events.length;
       for (let i = events.length - 1; i >= 0; i--) {
@@ -103,6 +111,7 @@ export function createDatabaseTelemetryRecorder(options: {
     record,
     track: makeTrack(record, () => now().getTime()),
     async purge(retentionDays = TELEMETRY_RETENTION_DAYS) {
+      checkRetention(retentionDays);
       const limit = new Date(now().getTime() - retentionDays * 86_400_000);
       return knex(table).where('occurred_at', '<', limit).delete();
     },

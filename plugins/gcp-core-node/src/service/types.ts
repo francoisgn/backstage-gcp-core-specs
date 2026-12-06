@@ -1,4 +1,5 @@
 import type { AuditLog } from '../helpers/audit';
+import type { TelemetryRecorder } from '../helpers/telemetry';
 import type { GcpAuth } from '../auth/types';
 import type { GcpHttpClient } from '../auth/http';
 import type { CloudAssetClient, CloudIdentityGroupsClient, BigQueryReader, ServiceUsageClient } from '../clients';
@@ -17,8 +18,10 @@ import type { GcpCoreSettings } from './config';
 export interface GcpCoreService {
   readonly settings: GcpCoreSettings;
   readonly auth: GcpAuth;
-  /** Authenticated JSON client for Google REST APIs (quota header, retries, telemetry when given). */
+  /** Authenticated JSON client for Google REST APIs (quota header, retries, telemetry). */
   readonly http: GcpHttpClient;
+  /** Records every outbound call of gcp-core's clients (target, operation, origin, duration, outcome; SUITE §5). */
+  readonly telemetry: TelemetryRecorder;
   /** Cached, scope-guarded project access resolver. */
   readonly projects: GcpProjectAccessResolver;
   readonly scope: ScopeGuard;
@@ -46,6 +49,8 @@ export type GcpCoreOverrides = Partial<
     catalogUsers: CatalogUserSource;
     /** nodemailer-compatible transport for `notifications.mode: smtp` (until #29 is decided). */
     smtpTransport: SmtpTransport;
+    /** Telemetry recorder of every outbound call (default: in memory, 10-day retention purged every 6 hours). */
+    telemetry: TelemetryRecorder;
     /** Audit log that records every shadow skip and executed write of the providers (`shadowWrite`, SUITE.md §5). */
     audit: AuditLog;
   }

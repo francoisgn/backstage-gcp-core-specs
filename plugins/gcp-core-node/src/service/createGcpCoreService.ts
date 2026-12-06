@@ -3,7 +3,8 @@ import { shadowGitOpsProvider, shadowItsmHook, shadowNotificationProvider } from
 import type { Config } from '@backstage/config';
 import { GcpCoreError, PROJECT_ACCESS_LEVELS, ProjectAccessLevel } from '@belayline/backstage-plugin-gcp-core-common';
 import { createAdcAuth, createSimulatedAuth } from '../auth/adc';
-import { createGcpHttpClient } from '../auth/http';
+import { createGcpHttpClient, FetchLike } from '../auth/http';
+import { createInMemoryTelemetryRecorder } from '../helpers/telemetry';
 import {
   createGoogleBigQueryReader,
   createGoogleCloudAssetClient,
@@ -59,6 +60,8 @@ export interface CreateGcpCoreServiceOptions {
   overrides?: GcpCoreOverrides;
   /** Default `process.env.NODE_ENV`. */
   nodeEnv?: string;
+  /** Test seam: the fetch used by every outbound client. */
+  fetch?: FetchLike;
 }
 
 const notYet = (what: string): never => {
@@ -102,7 +105,12 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
     (simulatedClients
       ? createSimulatedAuth({ quotaProject: settings.quotaProject })
       : createAdcAuth({ quotaProject: settings.quotaProject }));
-  const http = createGcpHttpClient({ auth });
+  // Call telemetry (SUITE §5): every outbound client records through one recorder. Default: in memory, purged on the
+  // 10-day retention every 6 hours; a plugin with a database passes overrides.telemetry (createDatabaseTelemetryRecorder).
+  const telemetry = o.telemetry ?? createInMemoryTelemetryRecorder({ maxEvents: 10_000 });
+  setInterval(() => void telemetry.purge().catch(() => undefined), 6 * 3600_000).unref();
+  const seams = { telemetry, ...(options.fetch ? { fetch: options.fetch } : {}) };
+  const http = createGcpHttpClient({ auth, ...seams });
 
   const clients: GcpCoreService['clients'] = {
     cloudIdentityGroups:
@@ -230,6 +238,7 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
     if (mode === 'jira-dc' || mode === 'jira-cloud') {
       const authType = (config.getOptionalString(`${k}.jira.authType`) ?? (mode === 'jira-cloud' ? 'basic' : 'bearer')) as 'bearer' | 'basic';
       return createJiraItsmHook({
+        ...seams,
         flavor: mode === 'jira-cloud' ? 'cloud' : 'dc',
         baseUrl: requiredUrl(`${k}.jira.baseUrl`),
         projectKey: required(`${k}.jira.projectKey`),
@@ -243,6 +252,7 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
     }
     if (mode === 'gitlab-issue') {
       return createGitlabIssueItsmHook({
+        ...seams,
         baseUrl: requiredUrl(`${k}.gitlab.baseUrl`),
         project: required(`${k}.gitlab.project`),
         token: required(`${k}.gitlab.token`),
@@ -251,6 +261,7 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
     }
     if (mode === 'github-issue') {
       return createGithubIssueItsmHook({
+        ...seams,
         apiBaseUrl: optionalUrl(`${k}.github.apiBaseUrl`),
         repository: required(`${k}.github.repository`),
         token: required(`${k}.github.token`),
@@ -260,7 +271,8 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
     if (mode === 'webhook') {
       const secret = config.getOptionalString(`${k}.webhook.secret`);
       if (!secret) logger.warn('gcp-core: itsm.webhook.secret is not set, webhook events are sent unsigned');
-      return createWebhookItsmHook({ url: requiredUrl(`${k}.webhook.url`), secret });
+      return createWebhookItsmHook({
+        ...seams, url: requiredUrl(`${k}.webhook.url`), secret });
     }
     return notYet(`itsm mode "${mode}"`);
   };
@@ -271,6 +283,7 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
   const gitopsFor = (provider: string) => {
     if (provider === 'simulated') return createSimulatedGitOpsProvider({ shadowMode: settings.shadowMode });
     const base = {
+      ...seams,
       token: required('gcpCore.gitops.token'),
       defaultBranch: config.getOptionalString('gcpCore.gitops.defaultBranch'),
       shadowMode: settings.shadowMode,
@@ -290,6 +303,7 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
       const fields = h.getOptionalConfig('fields');
       const manager = h.getOptionalConfig('managerLookup');
       return createHttpDirectoryProvider({
+        ...seams,
         url: requiredUrl('gcpCore.directory.http.url'),
         authType,
         headerName: h.getOptionalString('headerName'),
@@ -355,7 +369,7 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
     auth: auth.mode,
     inventory: inventory.id,
   });
-  const service: GcpCoreService = { settings, auth, http, projects, scope, inventory, itsm, gitops, directory, notifications, clients };
+  const service: GcpCoreService = { settings, auth, http, telemetry, projects, scope, inventory, itsm, gitops, directory, notifications, clients };
   catalogAttachers.set(service, source => deferredCatalog.attach(source));
   notificationAttachers.set(service, sink => {
     notificationSink ??= sink;

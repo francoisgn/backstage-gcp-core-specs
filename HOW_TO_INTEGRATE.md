@@ -76,6 +76,9 @@ for group reads.
   optional `gcp-core-backend` plugin if a suite plugin uses the shared project picker. Replace a part (internal CMDB
   resolver, in-house ITSM) with `gcpCoreServiceFactory({ overrides })`, never by forking (ADR 0003).
 - Integrations, each chosen by its `mode` (example: [`templates/app-config.example.yaml`](templates/app-config.example.yaml)):
+  - Call telemetry: every outbound call of gcp-core is recorded (target, operation, origin, duration, outcome; no
+    payload) in memory with the 10-day retention, purged every 6 hours. To keep it in PostgreSQL, pass
+    `overrides.telemetry: createDatabaseTelemetryRecorder({ knex, table: '<prefix>_call_telemetry' })`.
   - Every configured URL must be `https://` without credentials (`http://localhost` is accepted outside
     production); redirects are never followed, so configure the final URL.
   - ITSM `webhook`: a JSON `POST` of the event with a `timestamp`; with `itsm.webhook.secret`, the headers
