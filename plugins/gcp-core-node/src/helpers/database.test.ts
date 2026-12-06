@@ -68,6 +68,9 @@ describeDb('PostgreSQL helpers', () => {
   });
 });
 
+if (!ids.length && process.env.GCP_CORE_REQUIRE_PG === '1') {
+  throw new Error('GCP_CORE_REQUIRE_PG=1 but BACKSTAGE_TEST_DATABASE_POSTGRES16_CONNECTION_STRING is not set');
+}
 if (!ids.length) {
   // eslint-disable-next-line no-console
   console.warn('PostgreSQL 16 integration tests SKIPPED: BACKSTAGE_TEST_DATABASE_POSTGRES16_CONNECTION_STRING is not set');

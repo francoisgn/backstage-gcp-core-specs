@@ -1,0 +1,81 @@
+# How to integrate gcp-core into your Backstage
+
+**For the person or the coding agent installing gcp-core in a company's Backstage.** You install, you do not change
+gcp-core: anything that does not fit is reported upstream first (step 7). gcp-core is usually installed because a
+plugin of the suite (`gca-license-manager`, `looker-core-admin`, `gcp-spend-protection`, `gcp-api-allowlist`) needs it;
+that plugin's own `HOW_TO_INTEGRATE.md` links here for the shared part.
+
+Each step lists what to **stop and ask** the operator. Never guess a project id, a folder, a service account, a group
+address or a permission; never put a credential in a file, a PR or a log.
+
+## 0. Prerequisites
+
+- Backstage on the **New Backend System** (`createBackend` in `packages/backend/src/index.ts`), release 1.57 or
+  compatible (`backstage.json` of this repository gives the release it is built against), Node 24 or 26, PostgreSQL.
+- Until npm publication: Yarn 4 in the adopter repository, which consumes the packages as git dependencies (step 3).
+
+## 1. Inspect
+
+Collect, without changing anything:
+
+| What | Where to look | Stop and ask if |
+|---|---|---|
+| Backstage release and backend system | `backstage.json`, `packages/backend/src/index.ts` | The backend is the legacy system (`createServiceBuilder`, `createRouter` wiring) |
+| How users and groups reach the catalog, and whether user entities carry `spec.profile.email` | catalog providers in `app-config.yaml` | Users have no e-mail in the catalog (the suite's identity key, SUITE.md §5) |
+| The GCP perimeter: organization, folders or projects the suite may see | the operator, the IaC of the landing zone | Nobody can name the perimeter: `scopeFolders` / `scopeProjects` must not stay empty in production by default |
+| Who may configure a project: IAM roles, Cloud Identity group naming, catalog ownership | IAM policies, group naming convention, catalog annotations `gcp.cloud.google.com/project-id` | The rule is not written anywhere (an access rule is a decision of the operator) |
+| The backend identity and how it authenticates (WIF, attached service account) | deployment manifests | The backend uses a JSON key: stop, gcp-core supports ADC only |
+| ITSM (Jira Data Center or Cloud, GitLab, GitHub, webhook) and Git hosting for GitOps | the operator | Required by the suite plugin you install but no service account token can be provided |
+
+## 2. Configure
+
+Copy the `gcpCore` block of [`templates/app-config.example.yaml`](templates/app-config.example.yaml) into the
+adopter's `app-config.production.yaml` (GitOps). Keep `shadowMode: true` for the first period. Set every `mode`
+explicitly: in production a missing mode stops the backend at start (ADR 0005). Secrets go in environment variables.
+
+Stop and ask: the perimeter (`scopeFolders`, `scopeProjects`), the access rule (`accessResolver`), the quota project.
+
+## 3. Install the packages
+
+Until npm publication (D5), in the adopter's backend and app packages, and the **same spec in the root
+`resolutions`** for every gcp-core package used, directly or transitively (ADR 0004):
+
+```json
+"@belayline/backstage-plugin-gcp-core-node": "git+https://github.com/francoisgn/backstage-gcp-core-specs.git#workspace=@belayline/backstage-plugin-gcp-core-node&commit=<sha>"
+```
+
+Use the commit pinned by the suite plugin you install, or the latest commit of `master`.
+
+## 4. Grant read-only IAM
+
+Apply [`templates/terraform/`](templates/terraform/main.tf) (variables: backend service account, quota project,
+organization or folders) through the adopter's IaC, with the CI templates of [`templates/ci/`](templates/ci/README.md)
+(GitLab or GitHub, keyless). Every permission and why: [`docs/iam-permissions.md`](docs/iam-permissions.md).
+
+Stop and ask: who applies IAM changes (the person installing usually cannot), and the Cloud Identity admin setting
+for group reads.
+
+## 5. Wire
+
+- Backend: [`templates/backend-wiring.ts`](templates/backend-wiring.ts). The service needs no registration; add the
+  optional `gcp-core-backend` plugin if a suite plugin uses the shared project picker. Replace a part (internal CMDB
+  resolver, in-house ITSM) with `gcpCoreServiceFactory({ overrides })`, never by forking (ADR 0003).
+- Frontend: [`templates/frontend-wiring.tsx`](templates/frontend-wiring.tsx) registers the API of the project picker
+  (new frontend system, and the legacy system variant).
+
+## 6. Verify
+
+1. `GET /api/gcp-core/v1/health` returns `status: ok`, `shadowMode: true` and the modes you configured (no
+   `simulated` left by mistake).
+2. Signed in as a known user, `GET /api/gcp-core/v1/projects/mine` lists the projects you expect at the expected
+   level, and none outside the perimeter. Check one user per access source.
+3. The backend logs show `gcp-core ready` with the modes, and no warning about simulated defaults.
+4. No token or directory payload appears in the logs.
+
+## 7. Report upstream
+
+Upstream first (SUITE.md §7): anything you had to work around — a missing configuration key, a hard-coded value, a
+wrong step in this playbook, a permission that was not enough — is reported in
+[francoisgn/backstage-gcp-core-specs](https://github.com/francoisgn/backstage-gcp-core-specs/issues/new/choose)
+(Fork change, bug or feature form) **before** any local patch, public-safe (no company name, project id, host or
+secret). A local patch without an upstream issue is a defect of the integration.

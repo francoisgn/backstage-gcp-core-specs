@@ -1,0 +1,45 @@
+# Terraform plan/apply of the gcp-core read-only IAM (templates/terraform/), keyless.
+# GitLab OIDC id_tokens: https://docs.gitlab.com/ci/secrets/id_token_authentication/
+# Workload Identity Federation with GitLab: https://docs.cloud.google.com/iam/docs/workload-identity-federation-with-deployment-pipelines
+# The WIF provider's attribute condition must bind the protected branch (assertion.ref == "<default-branch>").
+variables:
+  TF_ROOT: infra/gcp-core-iam
+  WIF_PROVIDER: projects/<project-number>/locations/global/workloadIdentityPools/<pool>/providers/<provider>
+  WIF_SERVICE_ACCOUNT: <terraform-sa>@<project-id>.iam.gserviceaccount.com
+
+.gcp-auth:
+  image: hashicorp/terraform:1.9
+  id_tokens:
+    GCP_ID_TOKEN:
+      aud: https://iam.googleapis.com/${WIF_PROVIDER}
+  before_script:
+    - echo "${GCP_ID_TOKEN}" > .ci_job_jwt
+    - |
+      cat > .gcp_cred.json <<JSON
+      {"type":"external_account","audience":"//iam.googleapis.com/${WIF_PROVIDER}",
+       "subject_token_type":"urn:ietf:params:oauth:token-type:jwt",
+       "token_url":"https://sts.googleapis.com/v1/token",
+       "service_account_impersonation_url":"https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/${WIF_SERVICE_ACCOUNT}:generateAccessToken",
+       "credential_source":{"file":".ci_job_jwt"}}
+      JSON
+    - export GOOGLE_APPLICATION_CREDENTIALS="$PWD/.gcp_cred.json"
+    - cd "${TF_ROOT}" && terraform init -input=false
+
+gcp-core-iam:plan:
+  extends: .gcp-auth
+  stage: test
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+      changes: ["${TF_ROOT}/**/*"]
+  script:
+    - terraform plan -input=false -lock-timeout=60s
+
+gcp-core-iam:apply:
+  extends: .gcp-auth
+  stage: deploy
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      changes: ["${TF_ROOT}/**/*"]
+  resource_group: gcp-core-iam
+  script:
+    - terraform apply -input=false -auto-approve -lock-timeout=60s

@@ -1,0 +1,83 @@
+# gcp-core configuration (schema: plugins/gcp-core-node/config.d.ts). Placeholders only: replace every <...> value in
+# YOUR Backstage repository (GitOps), never in this one. Secrets come from environment variables (${VAR}).
+# Without a gcpCore block every dependency is simulated (local development). In production (NODE_ENV=production)
+# every `mode`/`provider` below must be set explicitly.
+gcpCore:
+  # Default true: external writes (group changes, API toggles, tickets, MRs/PRs) are skipped, logged and audited as
+  # shadow_skip. Set false only after a shadow period you have reviewed.
+  shadowMode: true
+  # Project billed for API quota (x-goog-user-project header). The backend identity needs
+  # serviceusage.services.use on it (docs/iam-permissions.md).
+  quotaProject: <quota-project-id>
+  # Perimeter: only these projects and the projects under these folders are ever listed or touched.
+  scopeProjects: []
+  scopeFolders: [] # e.g. ["folders/<folder-id>"]
+  clients:
+    mode: google # google (Application Default Credentials) | simulated
+  accessResolver:
+    mode: composite # gcp-iam | cloud-identity-group | backstage-catalog | composite | simulated
+    compositeOf: [gcp-iam, backstage-catalog]
+    cacheTtlSeconds: 300 # 0 disables the cache
+    gcpIam:
+      # Cloud Asset Inventory search scope: organizations/<org-id> or folders/<folder-id>
+      searchScope: organizations/<org-id>
+      readRoles: [roles/viewer, roles/browser]
+      configureRoles: [roles/editor, roles/serviceusage.serviceUsageAdmin]
+      platformAdminGroups: [gcp-platform-admins@example.com]
+    groupPattern:
+      enabled: false
+      configurePattern: gcp-{project}-admins@example.com
+      readPattern: gcp-{project}-viewers@example.com
+    catalog:
+      annotation: gcp.cloud.google.com/project-id
+      ownerLevel: configure
+    simulated:
+      adminPrincipals: [platform-admins@example.com]
+      everyoneReads: true
+  itsm:
+    mode: log # jira-dc | jira-cloud | gitlab-issue | github-issue | webhook | log | simulated
+    jira:
+      baseUrl: https://jira.example.com
+      projectKey: <JIRA_PROJECT_KEY>
+      issueType: Change
+      authType: bearer # bearer (Data Center personal access token) | basic (Cloud: e-mail + API token)
+      email: ${JIRA_EMAIL}
+      token: ${JIRA_API_TOKEN}
+    gitlab:
+      baseUrl: https://gitlab.example.com
+      project: <group>/<project>
+      token: ${GITLAB_ITSM_TOKEN}
+      labels: [gcp-change]
+    github:
+      apiBaseUrl: https://api.github.com
+      repository: <owner>/<repo>
+      token: ${GITHUB_ITSM_TOKEN}
+      labels: [gcp-change]
+    webhook:
+      url: https://hooks.example.com/gcp-changes
+      secret: ${ITSM_WEBHOOK_SECRET}
+  gitops:
+    provider: gitlab # gitlab | github | simulated
+    baseUrl: https://gitlab.example.com
+    token: ${GITOPS_TOKEN}
+    defaultBranch: main
+  directory:
+    mode: catalog # catalog | http | simulated
+    http:
+      url: https://directory.example.com/api/people/{email}
+      authType: oauth2-client-credentials # bearer | header | oauth2-client-credentials
+      headerName: X-Api-Key
+      token: ${DIRECTORY_TOKEN}
+      tokenUrl: https://login.example.com/oauth2/token
+      clientId: ${DIRECTORY_CLIENT_ID}
+      clientSecret: ${DIRECTORY_CLIENT_SECRET}
+      scope: directory.read
+  notifications:
+    mode: log # smtp | log | backstage-notifications | simulated
+    smtp:
+      host: smtp.example.com
+      port: 587
+      secure: false
+      from: backstage@example.com
+      username: ${SMTP_USERNAME}
+      password: ${SMTP_PASSWORD}

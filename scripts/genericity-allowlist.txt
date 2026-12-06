@@ -15,7 +15,6 @@ url-host  *  owasp.org  # OWASP CSV injection guidance
 url-host  *  www.rfc-editor.org  # IETF RFCs (CSV, reserved domains)
 url-host  *  github.com/googleapis  # google-auth-library-nodejs README, the official Node ADC client
 url-host  .coderabbit.yaml  docs.coderabbit.ai  # CodeRabbit configuration reference cited by its configuration file
-url-host  scripts/genericity-check.py  github.com/google-github-actions  # source of the project_id input format
 # This project's upstream, its harness and the suite (issue forms, badges, links, git dependency specs).
 url-host  *  github.com/francoisgn  # this project's upstream, its Belayline harness and the sibling plugins of the suite
 url-host  *  buymeacoffee.com  # the maintainer's sponsorship link required by SUITE §9 (README badge)
@@ -30,3 +29,12 @@ gcp-project-id  plugins/*  demo-project-1  # synthetic project id in a contract 
 gcp-project-id  plugins/*  demo-a  # synthetic project id in a component test
 gcp-project-id  docs/spec/gcp-core-spec.md  folders  # prose "scopeFolders" example of the spec, not a project id
 email  .github/workflows/harness-sync.yml  41898282+github-actions[bot]@users.noreply.github.com  # GitHub Actions bot identity used by the vendored harness workflow
+url-host  CODE_OF_CONDUCT.md  www.contributor-covenant.org  # the Contributor Covenant, the code of conduct adopted
+url-host  LICENSE  www.apache.org  # the Apache License 2.0 text itself
+url-host  *  docs.gitlab.com  # GitLab official documentation
+url-host  *  github.com/google-github-actions  # official Google GitHub Actions (auth) documentation and source
+url-host  *  api.github.com  # GitHub REST API endpoint (public default of github.com), a product fact
+url-host  *  iam.googleapis.com  # IAM / Workload Identity Federation audience, a documented constant
+url-host  *  sts.googleapis.com  # Security Token Service endpoint of Workload Identity Federation, a documented constant
+url-host  *  iamcredentials.googleapis.com  # IAM Service Account Credentials endpoint, a documented constant
+url-host  README.md  img.shields.io  # badge service of the README header (README standard, SUITE §9)
