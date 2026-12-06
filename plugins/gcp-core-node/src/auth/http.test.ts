@@ -130,3 +130,11 @@ describe('createGcpHttpClient network failures and query arrays', () => {
     expect(n).toBe(1);
   });
 });
+
+describe('createGcpHttpClient response handling', () => {
+  it('rejects a 2xx body that is not JSON, unless responseType is none', async () => {
+    const client = createGcpHttpClient({ auth: createSimulatedAuth(), fetch: async () => response(200, 'OK') });
+    await expect(client.request({ url: 'https://x.example.com/', target: 't', operation: 'o' })).rejects.toMatchObject({ code: 'UPSTREAM_ERROR' });
+    await expect(client.request({ url: 'https://x.example.com/', target: 't', operation: 'o', responseType: 'none' })).resolves.toEqual({});
+  });
+});

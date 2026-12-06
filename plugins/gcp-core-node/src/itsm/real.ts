@@ -1,0 +1,216 @@
+import { createHmac } from 'node:crypto';
+import { GcpCoreError, ItsmRecordInput, ItsmRecordResult } from '@belayline/backstage-plugin-gcp-core-common';
+import { createHeaderAuth } from '../auth/headerAuth';
+import { createGcpHttpClient, FetchLike, GcpHttpClient } from '../auth/http';
+import type { GcpItsmHook } from './index';
+
+/** Test seams shared by the real hooks. */
+export interface HttpSeams {
+  fetch?: FetchLike;
+  sleep?: (ms: number) => Promise<void>;
+}
+
+const trimSlash = (u: string) => u.replace(/\/+$/, '');
+
+/** `owner/repo` (GitHub) only: no extra segment, no traversal. */
+export function githubRepo(value: string): string {
+  if (!/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(value) || value.includes('..')) {
+    throw new GcpCoreError('CONFIG_INVALID', `"${value}" is not an owner/repo repository`);
+  }
+  return value;
+}
+
+/** GitHub REST headers (https://docs.github.com/en/rest/using-the-rest-api/getting-started-with-the-rest-api). */
+export const githubHeaders = (token: string) => ({
+  authorization: `Bearer ${token}`,
+  accept: 'application/vnd.github+json',
+  'x-github-api-version': '2022-11-28',
+});
+
+/** GitLab REST authentication with a personal, project or group access token (https://docs.gitlab.com/api/rest/authentication/). */
+export const gitlabHeaders = (token: string) => ({ 'private-token': token });
+
+/** Ticket title shared by every hook: plugin, project and summary. */
+function title(input: ItsmRecordInput) {
+  return `[${input.plugin}] ${input.projectId}: ${input.summary}`.slice(0, 250);
+}
+
+/** Plain-text body: summary, who, what (details as `key: value` lines), link. */
+function descriptionLines(input: ItsmRecordInput): string[] {
+  const lines = [input.summary, '', `Plugin: ${input.plugin}`, `Action: ${input.action}`, `Project: ${input.projectId}`, `Actor: ${input.actorEmail}`];
+  const details = Object.entries(input.details ?? {});
+  if (details.length) {
+    lines.push('', 'Details:');
+    for (const [k, v] of details) lines.push(`${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`);
+  }
+  if (input.externalUrl) lines.push('', `Change: ${input.externalUrl}`);
+  return lines;
+}
+
+/** Runs a create call; any error becomes `failed` with the suite code and HTTP status only (no response body). */
+async function safely(fn: () => Promise<ItsmRecordResult>): Promise<ItsmRecordResult> {
+  try {
+    return await fn();
+  } catch (err) {
+    const e = err as GcpCoreError;
+    const status = (e.details as { status?: number } | undefined)?.status;
+    return { status: 'failed', error: `${e.code ?? 'INTERNAL'}${status ? ` (HTTP ${status})` : ''}` };
+  }
+}
+
+function client(headers: Record<string, string>, seams: HttpSeams): GcpHttpClient {
+  return createGcpHttpClient({ auth: createHeaderAuth(headers), fetch: seams.fetch, sleep: seams.sleep });
+}
+
+/**
+ * Jira issue creation. Data Center: REST API 2 with a personal access token as bearer
+ * (https://developer.atlassian.com/server/jira/platform/rest/v10000/api-group-issue/#api-api-2-issue-post,
+ * https://confluence.atlassian.com/enterprise/using-personal-access-tokens-1026032365.html). Cloud: REST API 3 with
+ * basic auth e-mail + API token and an Atlassian Document Format description
+ * (https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issues/#api-rest-api-3-issue-post,
+ * https://developer.atlassian.com/cloud/jira/platform/basic-auth-for-rest-apis/).
+ */
+export function createJiraItsmHook(
+  options: {
+    flavor: 'dc' | 'cloud';
+    baseUrl: string;
+    projectKey: string;
+    issueType?: string;
+    authType: 'bearer' | 'basic';
+    email?: string;
+    token: string;
+    labels?: string[];
+  } & HttpSeams,
+): GcpItsmHook {
+  const base = trimSlash(options.baseUrl);
+  const auth =
+    options.authType === 'basic'
+      ? `Basic ${Buffer.from(`${options.email ?? ''}:${options.token}`).toString('base64')}`
+      : `Bearer ${options.token}`;
+  const http = client({ authorization: auth, accept: 'application/json' }, options);
+  const api = options.flavor === 'cloud' ? '3' : '2';
+  return {
+    id: options.flavor === 'cloud' ? 'jira-cloud' : 'jira-dc',
+    recordEvent: input =>
+      safely(async () => {
+        const lines = descriptionLines(input);
+        const description =
+          options.flavor === 'cloud'
+            ? {
+                type: 'doc',
+                version: 1,
+                content: lines.filter(l => l !== '').map(text => ({ type: 'paragraph', content: [{ type: 'text', text }] })),
+              }
+            : lines.join('\n');
+        const r = await http.request<{ key?: string }>({
+          method: 'POST',
+          url: `${base}/rest/api/${api}/issue`,
+          body: {
+            fields: {
+              project: { key: options.projectKey },
+              issuetype: { name: options.issueType ?? 'Task' },
+              summary: title(input),
+              description,
+              ...(options.labels?.length ? { labels: options.labels } : {}),
+            },
+          },
+          target: 'jira',
+          operation: 'issue.create',
+        });
+        return r.key ? { status: 'recorded', ticketKey: r.key, ticketUrl: `${base}/browse/${r.key}` } : { status: 'recorded' };
+      }),
+  };
+}
+
+/** GitLab issue (https://docs.gitlab.com/api/issues/#new-issue). */
+export function createGitlabIssueItsmHook(
+  options: { baseUrl: string; project: string; token: string; labels?: string[] } & HttpSeams,
+): GcpItsmHook {
+  const base = trimSlash(options.baseUrl);
+  const http = client(gitlabHeaders(options.token), options);
+  return {
+    id: 'gitlab-issue',
+    recordEvent: input =>
+      safely(async () => {
+        const r = await http.request<{ iid?: number; web_url?: string }>({
+          method: 'POST',
+          url: `${base}/api/v4/projects/${encodeURIComponent(options.project)}/issues`,
+          body: {
+            title: title(input),
+            description: descriptionLines(input).join('\n'),
+            ...(options.labels?.length ? { labels: options.labels.join(',') } : {}),
+          },
+          target: 'gitlab',
+          operation: 'issues.create',
+        });
+        return { status: 'recorded', ticketKey: `${options.project}#${r.iid}`, ticketUrl: r.web_url };
+      }),
+  };
+}
+
+/** GitHub issue (https://docs.github.com/en/rest/issues/issues#create-an-issue). */
+export function createGithubIssueItsmHook(
+  options: { apiBaseUrl?: string; repository: string; token: string; labels?: string[] } & HttpSeams,
+): GcpItsmHook {
+  const repo = githubRepo(options.repository);
+  const base = trimSlash(options.apiBaseUrl ?? 'https://api.github.com');
+  const http = client(githubHeaders(options.token), options);
+  return {
+    id: 'github-issue',
+    recordEvent: input =>
+      safely(async () => {
+        const r = await http.request<{ number?: number; html_url?: string }>({
+          method: 'POST',
+          url: `${base}/repos/${repo}/issues`,
+          body: { title: title(input), body: descriptionLines(input).join('\n'), ...(options.labels?.length ? { labels: options.labels } : {}) },
+          target: 'github',
+          operation: 'issues.create',
+        });
+        return { status: 'recorded', ticketKey: `${repo}#${r.number}`, ticketUrl: r.html_url };
+      }),
+  };
+}
+
+/**
+ * Generic webhook (gcp-core's own protocol, documented in HOW_TO_INTEGRATE.md): `POST` of the event as JSON plus
+ * `timestamp`; with a secret, `X-Gcp-Core-Timestamp: <unix seconds>` and
+ * `X-Gcp-Core-Signature: sha256=<hex HMAC-SHA256 of "<timestamp>.<body>">` so the receiver can reject forgeries and
+ * replays. A JSON answer `{ ticketKey, ticketUrl }` is taken as the ticket; any other 2xx answer means recorded.
+ */
+export function createWebhookItsmHook(options: { url: string; secret?: string; now?: () => number } & HttpSeams): GcpItsmHook {
+  const now = options.now ?? Date.now;
+  return {
+    id: 'webhook',
+    recordEvent: input =>
+      safely(async () => {
+        const at = now();
+        const body = JSON.stringify({ ...input, timestamp: new Date(at).toISOString() });
+        const ts = String(Math.floor(at / 1000));
+        const headers: Record<string, string> = {};
+        if (options.secret) {
+          headers['x-gcp-core-timestamp'] = ts;
+          headers['x-gcp-core-signature'] = `sha256=${createHmac('sha256', options.secret).update(`${ts}.${body}`).digest('hex')}`;
+        }
+        const http = client(headers, options);
+        const text = await http.request<string>({
+          method: 'POST',
+          url: options.url,
+          body: JSON.parse(body),
+          target: 'webhook',
+          operation: 'event.post',
+          responseType: 'text',
+        });
+        let answer: { ticketKey?: unknown; ticketUrl?: unknown } = {};
+        try {
+          answer = text ? JSON.parse(text) : {};
+        } catch {
+          answer = {};
+        }
+        return {
+          status: 'recorded',
+          ...(typeof answer.ticketKey === 'string' ? { ticketKey: answer.ticketKey } : {}),
+          ...(typeof answer.ticketUrl === 'string' ? { ticketUrl: answer.ticketUrl } : {}),
+        };
+      }),
+  };
+}

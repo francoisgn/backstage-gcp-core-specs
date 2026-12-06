@@ -1,0 +1,108 @@
+import { createHmac } from 'node:crypto';
+import type { ItsmRecordInput } from '@belayline/backstage-plugin-gcp-core-common';
+import type { FetchLike } from '../auth/http';
+import { createGithubIssueItsmHook, createGitlabIssueItsmHook, createJiraItsmHook, createWebhookItsmHook } from './real';
+
+const input: ItsmRecordInput = {
+  plugin: 'gcp-api-allowlist',
+  action: 'api.toggle',
+  actorEmail: 'dev@example.com',
+  projectId: 'demo-search-dev',
+  summary: 'Enable bigquery.googleapis.com',
+  details: { service: 'bigquery.googleapis.com', enabled: true },
+  externalUrl: 'https://git.example.com/mr/1',
+};
+
+function fake(reply: (url: URL, init: any) => { status: number; json?: unknown }) {
+  const seen: Array<{ url: URL; method: string; headers: Record<string, string>; body?: string }> = [];
+  const fetch: FetchLike = async (url, init) => {
+    seen.push({ url: new URL(url), method: init.method, headers: init.headers, body: init.body });
+    const r = reply(new URL(url), init);
+    const text = r.json === undefined ? '' : JSON.stringify(r.json);
+    return { status: r.status, ok: r.status < 300, text: async () => text };
+  };
+  return { fetch, seen };
+}
+
+describe('Jira hooks', () => {
+  it('Data Center: API 2, bearer token, plain-text description', async () => {
+    const { fetch, seen } = fake(() => ({ status: 201, json: { id: '1', key: 'CHG-7' } }));
+    const hook = createJiraItsmHook({ flavor: 'dc', baseUrl: 'https://jira.example.com/', projectKey: 'CHG', issueType: 'Change', authType: 'bearer', token: 'pat', fetch });
+    expect(await hook.recordEvent(input)).toEqual({ status: 'recorded', ticketKey: 'CHG-7', ticketUrl: 'https://jira.example.com/browse/CHG-7' });
+    expect(seen[0].url.toString()).toBe('https://jira.example.com/rest/api/2/issue');
+    expect(seen[0].headers.authorization).toBe('Bearer pat');
+    const body = JSON.parse(seen[0].body!);
+    expect(body.fields.project).toEqual({ key: 'CHG' });
+    expect(body.fields.issuetype).toEqual({ name: 'Change' });
+    expect(body.fields.summary).toBe('[gcp-api-allowlist] demo-search-dev: Enable bigquery.googleapis.com');
+    expect(body.fields.description).toContain('service: bigquery.googleapis.com');
+    expect(body.fields.description).toContain('Actor: dev@example.com');
+  });
+
+  it('Cloud: API 3, basic auth, description in Atlassian Document Format', async () => {
+    const { fetch, seen } = fake(() => ({ status: 201, json: { key: 'OPS-1' } }));
+    const hook = createJiraItsmHook({ flavor: 'cloud', baseUrl: 'https://jira.example.com', projectKey: 'OPS', authType: 'basic', email: 'bot@example.com', token: 'tok', fetch });
+    await hook.recordEvent(input);
+    expect(seen[0].url.pathname).toBe('/rest/api/3/issue');
+    expect(seen[0].headers.authorization).toBe(`Basic ${Buffer.from('bot@example.com:tok').toString('base64')}`);
+    const body = JSON.parse(seen[0].body!);
+    expect(body.fields.issuetype).toEqual({ name: 'Task' });
+    expect(body.fields.description.type).toBe('doc');
+    expect(body.fields.description.content[0]).toEqual({ type: 'paragraph', content: [{ type: 'text', text: 'Enable bigquery.googleapis.com' }] });
+  });
+
+  it('never throws: an HTTP failure is `failed` with a short reason and no response body', async () => {
+    const { fetch } = fake(() => ({ status: 400, json: { errors: { secret: 'leak' } } }));
+    const hook = createJiraItsmHook({ flavor: 'dc', baseUrl: 'https://jira.example.com', projectKey: 'CHG', authType: 'bearer', token: 't', fetch });
+    const r = await hook.recordEvent(input);
+    expect(r.status).toBe('failed');
+    expect(r.error).toMatch(/HTTP 400/);
+    expect(JSON.stringify(r)).not.toContain('leak');
+  });
+});
+
+describe('GitLab and GitHub issue hooks', () => {
+  it('GitLab: project path encoded, PRIVATE-TOKEN, comma-separated labels', async () => {
+    const { fetch, seen } = fake(() => ({ status: 201, json: { iid: 12, web_url: 'https://gitlab.example.com/g/p/-/issues/12' } }));
+    const hook = createGitlabIssueItsmHook({ baseUrl: 'https://gitlab.example.com', project: 'grp/sub/proj', token: 'glpat', labels: ['gcp-change', 'audit'], fetch });
+    expect(await hook.recordEvent(input)).toEqual({ status: 'recorded', ticketKey: 'grp/sub/proj#12', ticketUrl: 'https://gitlab.example.com/g/p/-/issues/12' });
+    expect(seen[0].url.toString()).toBe('https://gitlab.example.com/api/v4/projects/grp%2Fsub%2Fproj/issues');
+    expect(seen[0].headers['private-token']).toBe('glpat');
+    expect(JSON.parse(seen[0].body!).labels).toBe('gcp-change,audit');
+  });
+
+  it('GitHub: REST headers, labels array', async () => {
+    const { fetch, seen } = fake(() => ({ status: 201, json: { number: 5, html_url: 'https://git.example.com/o/r/issues/5' } }));
+    const hook = createGithubIssueItsmHook({ repository: 'o/r', token: 'ghp', labels: ['gcp-change'], fetch });
+    expect(await hook.recordEvent(input)).toEqual({ status: 'recorded', ticketKey: 'o/r#5', ticketUrl: 'https://git.example.com/o/r/issues/5' });
+    expect(seen[0].url.toString()).toBe('https://api.github.com/repos/o/r/issues');
+    expect(seen[0].headers).toMatchObject({ authorization: 'Bearer ghp', accept: 'application/vnd.github+json', 'x-github-api-version': '2022-11-28' });
+    expect(JSON.parse(seen[0].body!).labels).toEqual(['gcp-change']);
+  });
+
+  it('refuses a malformed repository at construction', () => {
+    expect(() => createGithubIssueItsmHook({ repository: 'o/r/../x', token: 't' })).toThrow(/owner\/repo/);
+  });
+});
+
+describe('webhook hook', () => {
+  it('signs the exact body with HMAC-SHA256 and the timestamp, accepts a text answer', async () => {
+    const { fetch, seen } = fake(() => ({ status: 200 }));
+    const hook = createWebhookItsmHook({ url: 'https://hooks.example.com/x', secret: 's3cret', fetch, now: () => 1700000000000 });
+    expect(await hook.recordEvent(input)).toEqual({ status: 'recorded' });
+    const sent = seen[0];
+    const expected = createHmac('sha256', 's3cret').update(`1700000000.${sent.body}`).digest('hex');
+    expect(sent.headers['x-gcp-core-timestamp']).toBe('1700000000');
+    expect(sent.headers['x-gcp-core-signature']).toBe(`sha256=${expected}`);
+    expect(JSON.parse(sent.body!)).toMatchObject({ plugin: 'gcp-api-allowlist', projectId: 'demo-search-dev', timestamp: '2023-11-14T22:13:20.000Z' });
+  });
+
+  it('takes a ticket reference from a JSON answer', async () => {
+    const { fetch } = fake(() => ({ status: 200, json: { ticketKey: 'CHG-1', ticketUrl: 'https://itsm.example.com/CHG-1' } }));
+    expect(await createWebhookItsmHook({ url: 'https://hooks.example.com/x', fetch }).recordEvent(input)).toEqual({
+      status: 'recorded',
+      ticketKey: 'CHG-1',
+      ticketUrl: 'https://itsm.example.com/CHG-1',
+    });
+  });
+});

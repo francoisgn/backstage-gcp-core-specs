@@ -19,6 +19,8 @@ export interface GcpRequest {
   target: string;
   operation: string;
   origin?: TelemetryOrigin;
+  /** `text`: the raw body is returned as a string; `none`: the body is ignored; default `json`. */
+  responseType?: 'json' | 'text' | 'none';
 }
 
 /** Authenticated Google REST client shared by every gcp-core client. */
@@ -87,7 +89,18 @@ export function createGcpHttpClient(options: GcpHttpClientOptions): GcpHttpClien
           network: true,
         });
       }
-      if (res.ok) return (text ? JSON.parse(text) : {}) as T;
+      if (res.ok) {
+        if (req.responseType === 'text') return text as T;
+        if (req.responseType === 'none' || !text) return {} as T;
+        try {
+          return JSON.parse(text) as T;
+        } catch {
+          throw new GcpCoreError('UPSTREAM_ERROR', `${req.target} ${req.operation}: response is not JSON`, {
+            target: req.target,
+            operation: req.operation,
+          });
+        }
+      }
       const retryable = res.status === 429 || res.status >= 500;
       if (retryable && attempt < maxAttempts) {
         await sleep(base * 2 ** (attempt - 1));
