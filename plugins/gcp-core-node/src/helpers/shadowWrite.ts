@@ -1,0 +1,56 @@
+import type { LoggerService } from '@backstage/backend-plugin-api';
+import type { AuditLog } from './audit';
+
+/**
+ * The write boundary of the suite (SUITE §5 "Writes"): every external write goes through `shadowWrite()`. In shadow
+ * mode the write is not executed; it is logged and audited with `dry_run = true` and `details.outcome =
+ * "shadow_skip"`. Executed writes are audited with `dry_run = false` and `details.outcome = "executed"` (or
+ * `"failed"`, then the error is rethrown).
+ */
+export interface ShadowWriteOptions<T> {
+  shadowMode: boolean;
+  logger: LoggerService;
+  /** e.g. `gca.license.assign`. */
+  action: string;
+  /** e.g. the user e-mail or the project id the write targets. */
+  target: string;
+  /** Lowercased e-mail of the requester, or `system:<job>`. */
+  actor: string;
+  audit?: AuditLog;
+  reason?: string;
+  ticketRef?: string;
+  /** Extra audit details (never a token or a directory payload). */
+  details?: Record<string, unknown>;
+  write: () => Promise<T>;
+}
+
+export type ShadowWriteResult<T> = { executed: true; result: T } | { executed: false; outcome: 'shadow_skip' };
+
+export async function shadowWrite<T>(options: ShadowWriteOptions<T>): Promise<ShadowWriteResult<T>> {
+  const base = {
+    actor: options.actor,
+    action: options.action,
+    target: options.target,
+    reason: options.reason,
+    ticketRef: options.ticketRef,
+  };
+  if (options.shadowMode) {
+    options.logger.info('Write skipped (shadow mode)', { action: options.action, target: options.target });
+    await options.audit?.append({ ...base, dryRun: true, details: { ...options.details, outcome: 'shadow_skip' } });
+    return { executed: false, outcome: 'shadow_skip' };
+  }
+  try {
+    const result = await options.write();
+    await options.audit?.append({ ...base, dryRun: false, details: { ...options.details, outcome: 'executed' } });
+    return { executed: true, result };
+  } catch (error) {
+    await options.audit
+      ?.append({
+        ...base,
+        dryRun: false,
+        details: { ...options.details, outcome: 'failed', error: (error as Error)?.message ?? String(error) },
+      })
+      .catch(() => undefined);
+    throw error;
+  }
+}

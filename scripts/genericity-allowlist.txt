@@ -1,0 +1,32 @@
+# Genericity guard allow-list (scripts/genericity-check.py, docs/DECISIONS.md repo.genericity).
+# One exception per line: `rule-id  path-glob  exact-text  # reason`. The glob uses fnmatch (`*` also matches `/`);
+# exact-text is the matched text as the check prints it (the host for url-host). Every entry needs a reason, and an
+# entry that matches nothing fails the check (no stale exception). Reviewed like code: a new entry is a decision.
+#
+# Official documentation hosts, cited as sources (AGENTS.md: "cite the official documentation").
+url-host  *  docs.cloud.google.com  # Google Cloud official documentation
+url-host  *  developers.google.com  # Google identity and OAuth official documentation
+url-host  *  backstage.io  # Backstage official documentation
+url-host  *  docs.github.com  # GitHub official documentation
+url-host  *  yarnpkg.com  # Yarn official documentation (git protocol, configuration)
+url-host  *  www.postgresql.org  # PostgreSQL official documentation (advisory locks)
+url-host  *  developer.hashicorp.com  # Terraform official documentation (JSON syntax of tfvars)
+url-host  *  owasp.org  # OWASP CSV injection guidance
+url-host  *  www.rfc-editor.org  # IETF RFCs (CSV, reserved domains)
+url-host  *  github.com/googleapis  # google-auth-library-nodejs README, the official Node ADC client
+url-host  .coderabbit.yaml  docs.coderabbit.ai  # CodeRabbit configuration reference cited by its configuration file
+url-host  scripts/genericity-check.py  github.com/google-github-actions  # source of the project_id input format
+# This project's upstream, its harness and the suite (issue forms, badges, links, git dependency specs).
+url-host  *  github.com/francoisgn  # this project's upstream, its Belayline harness and the sibling plugins of the suite
+url-host  *  buymeacoffee.com  # the maintainer's sponsorship link required by SUITE §9 (README badge)
+# Google API service endpoints: fixed product facts, not adopter values.
+url-host  *  www.googleapis.com  # OAuth scope identifier .../auth/cloud-platform, a documented constant
+url-host  plugins/*  cloudresourcemanager.googleapis.com  # Resource Manager service name in Cloud Asset full resource names
+url-host  plugins/*  serviceusage.googleapis.com  # Service Usage API endpoint
+url-host  plugins/*  storage.googleapis.com  # Cloud Storage service name in a Cloud Asset fixture
+# Synthetic fixtures of the simulators and tests (deterministic demo data, no adopter value).
+gcp-project-id  plugins/*  demo-search-dev  # simulated project of the default fixture (projects/simulated.ts)
+gcp-project-id  plugins/*  demo-project-1  # synthetic project id in a contract test
+gcp-project-id  plugins/*  demo-a  # synthetic project id in a component test
+gcp-project-id  docs/spec/gcp-core-spec.md  folders  # prose "scopeFolders" example of the spec, not a project id
+email  .github/workflows/harness-sync.yml  41898282+github-actions[bot]@users.noreply.github.com  # GitHub Actions bot identity used by the vendored harness workflow

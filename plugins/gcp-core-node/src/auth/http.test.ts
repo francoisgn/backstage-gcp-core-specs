@@ -1,0 +1,90 @@
+import { GcpCoreError } from '@belayline/backstage-plugin-gcp-core-common';
+import { createSimulatedAuth } from './adc';
+import { createGcpHttpClient, FetchLike } from './http';
+import { createInMemoryTelemetryRecorder } from '../helpers/telemetry';
+
+const response = (status: number, body = '') => ({
+  status,
+  ok: status >= 200 && status < 300,
+  text: async () => body,
+});
+
+describe('createGcpHttpClient', () => {
+  it('sends auth and quota headers, the query and a JSON body, and parses JSON', async () => {
+    const calls: any[] = [];
+    const fetch: FetchLike = async (url, init) => {
+      calls.push({ url, init });
+      return response(200, '{"a":1}');
+    };
+    const client = createGcpHttpClient({ auth: createSimulatedAuth({ quotaProject: 'q' }), fetch });
+    const out = await client.request<{ a: number }>({
+      method: 'POST',
+      url: 'https://serviceusage.googleapis.com/v1/projects/p/services/x:enable',
+      query: { pageSize: 10, skip: undefined },
+      body: { b: 2 },
+      target: 'serviceusage',
+      operation: 'enable',
+    });
+    expect(out).toEqual({ a: 1 });
+    expect(calls[0].url).toBe('https://serviceusage.googleapis.com/v1/projects/p/services/x:enable?pageSize=10');
+    expect(calls[0].init.headers).toEqual({
+      authorization: 'Bearer simulated-token',
+      'x-goog-user-project': 'q',
+      'content-type': 'application/json',
+    });
+    expect(calls[0].init.body).toBe('{"b":2}');
+  });
+
+  it('retries 429/5xx with backoff, then maps the final status to a suite error', async () => {
+    const sleeps: number[] = [];
+    let n = 0;
+    const fetch: FetchLike = async () => {
+      n++;
+      return response(503);
+    };
+    const client = createGcpHttpClient({
+      auth: createSimulatedAuth(),
+      fetch,
+      sleep: async ms => {
+        sleeps.push(ms);
+      },
+    });
+    await expect(client.request({ url: 'https://x.example.com/', target: 't', operation: 'o' })).rejects.toMatchObject({
+      code: 'UPSTREAM_UNAVAILABLE',
+    });
+    expect(n).toBe(3);
+    expect(sleeps).toEqual([250, 500]);
+  });
+
+  it.each([
+    [404, 'NOT_FOUND'],
+    [403, 'FORBIDDEN'],
+    [409, 'CONFLICT'],
+    [400, 'UPSTREAM_ERROR'],
+  ])('maps HTTP %s to %s without retry', async (status, code) => {
+    let n = 0;
+    const client = createGcpHttpClient({
+      auth: createSimulatedAuth(),
+      fetch: async () => {
+        n++;
+        return response(status);
+      },
+    });
+    const err: any = await client.request({ url: 'https://x.example.com/', target: 't', operation: 'o' }).catch((e: any) => e);
+    expect(err).toBeInstanceOf(GcpCoreError);
+    expect(err.code).toBe(code);
+    expect(n).toBe(1);
+  });
+
+  it('records telemetry for each call', async () => {
+    const telemetry = createInMemoryTelemetryRecorder();
+    const client = createGcpHttpClient({
+      auth: createSimulatedAuth(),
+      fetch: async () => response(200, ''),
+      telemetry,
+    });
+    await client.request({ url: 'https://x.example.com/', target: 'cloudasset', operation: 'search', origin: 'UX' });
+    expect(telemetry.events).toHaveLength(1);
+    expect(telemetry.events[0]).toMatchObject({ target: 'cloudasset', operation: 'search', origin: 'UX', outcome: 'ok' });
+  });
+});

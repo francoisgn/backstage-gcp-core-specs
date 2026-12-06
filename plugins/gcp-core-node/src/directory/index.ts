@@ -1,0 +1,55 @@
+import { DirectoryAccount, normalizeEmail } from '@belayline/backstage-plugin-gcp-core-common';
+
+/**
+ * The adopter's people directory (HR system, IdP export, catalog), used to know whether a person is still active,
+ * who their manager is and which attributes drive automatic rules (SUITE §4 directory). Implementations: `catalog`,
+ * `http` (bearer, header, oauth2-client-credentials, optional second call) and `simulated`.
+ * A provider never logs a directory payload (SUITE §5 "Logs").
+ */
+export interface DirectoryProvider {
+  readonly id: string;
+  /** The account, or undefined when the directory does not know the e-mail. */
+  getAccount(email: string): Promise<DirectoryAccount | undefined>;
+  /** Several accounts at once; unknown e-mails are absent from the map. Keys are lowercased e-mails. */
+  getAccounts(emails: string[]): Promise<Map<string, DirectoryAccount>>;
+}
+
+/** Derives `getAccounts` from `getAccount` with bounded concurrency (default 8). */
+export function directoryFromLookup(
+  id: string,
+  getAccount: (email: string) => Promise<DirectoryAccount | undefined>,
+  concurrency = 8,
+): DirectoryProvider {
+  const get = (email: string) => getAccount(normalizeEmail(email));
+  return {
+    id,
+    getAccount: get,
+    async getAccounts(emails) {
+      const unique = [...new Set(emails.map(normalizeEmail))];
+      const out = new Map<string, DirectoryAccount>();
+      let next = 0;
+      const worker = async () => {
+        while (next < unique.length) {
+          const email = unique[next++];
+          const account = await get(email);
+          if (account) out.set(email, account);
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(concurrency, unique.length) }, worker));
+      return new Map([...out.entries()].sort(([a], [b]) => a.localeCompare(b)));
+    },
+  };
+}
+
+/** Deterministic default fixture of the simulated directory. */
+export const DEFAULT_SIMULATED_ACCOUNTS: DirectoryAccount[] = [
+  { email: 'alice@example.com', displayName: 'Alice Example', active: true, managerEmail: 'carol@example.com', attributes: { roleCode: 'DEV', department: 'Engineering' } },
+  { email: 'bob@example.com', displayName: 'Bob Example', active: true, managerEmail: 'carol@example.com', attributes: { roleCode: 'DATA', department: 'Analytics' } },
+  { email: 'carol@example.com', displayName: 'Carol Example', active: true, attributes: { roleCode: 'MGR', department: 'Engineering' } },
+  { email: 'dave@example.com', displayName: 'Dave Example', active: false, managerEmail: 'carol@example.com', attributes: { roleCode: 'DEV', department: 'Engineering' } },
+];
+
+export function createSimulatedDirectoryProvider(accounts: DirectoryAccount[] = DEFAULT_SIMULATED_ACCOUNTS): DirectoryProvider {
+  const byEmail = new Map(accounts.map(a => [normalizeEmail(a.email), { ...a, email: normalizeEmail(a.email) }]));
+  return directoryFromLookup('simulated', async email => byEmail.get(email));
+}

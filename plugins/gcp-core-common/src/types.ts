@@ -1,0 +1,127 @@
+import type { ProjectAccessLevel } from './access';
+
+/** A GCP project the signed-in user may see, with the level and the source of that access (spec §3.1). */
+export interface ScopedGcpProject {
+  projectId: string;
+  projectNumber?: string;
+  displayName: string;
+  /** e.g. dev | staging | prod, from a label or the catalog; opaque string. */
+  environment?: string;
+  folderId?: string;
+  /** Every ancestor folder id, nearest first (optional; used by the folder scope guard). */
+  ancestorFolderIds?: string[];
+  billingAccountId?: string;
+  labels: Record<string, string>;
+  accessLevel: ProjectAccessLevel;
+  /** e.g. "gcp-iam", "cloud-identity-group", "backstage-catalog", "simulated". */
+  accessSource: string;
+  /** Accountable owner e-mails, for notifications. */
+  owners?: string[];
+}
+
+/** A person of the adopter's directory (HR system, IdP, catalog). Keys are lowercased e-mails. */
+export interface DirectoryAccount {
+  email: string;
+  displayName?: string;
+  /** False for a leaver or a suspended account. */
+  active: boolean;
+  managerEmail?: string;
+  /** Free attributes (department, cost centre, role code…); names are configuration, never hard-coded. */
+  attributes: Record<string, string>;
+}
+
+/** ITSM recording input (spec §3.2). */
+export interface ItsmRecordInput {
+  /** e.g. "gcp-api-allowlist" | "gcp-spend-protection". */
+  plugin: string;
+  /** e.g. "api.toggle" | "budget.update" | "hardcap.trigger". */
+  action: string;
+  actorEmail: string;
+  projectId: string;
+  summary: string;
+  details: Record<string, unknown>;
+  /** e.g. a GitLab MR or GitHub PR URL. */
+  externalUrl?: string;
+}
+
+export interface ItsmRecordResult {
+  ticketKey?: string;
+  ticketUrl?: string;
+  status: 'recorded' | 'skipped' | 'failed';
+  error?: string;
+}
+
+/** CI/CD status of a GitOps change request. */
+export type PipelineState = 'pending' | 'running' | 'success' | 'failed' | 'canceled' | 'unknown';
+
+export interface GitOpsChangeRequestRef {
+  /** Repository path (`group/project` on GitLab, `owner/repo` on GitHub). */
+  repository: string;
+  /** MR iid (GitLab) or PR number (GitHub), as a string. */
+  id: string;
+  url: string;
+  branch: string;
+}
+
+export interface GitOpsChangeResult {
+  /** `opened`: MR/PR created; `no_change`: the mutation changed nothing; `shadow_skip`: shadow mode, nothing written. */
+  status: 'opened' | 'no_change' | 'shadow_skip';
+  changeRequest?: GitOpsChangeRequestRef;
+  /** The files as they would be written (always set, also in shadow mode, for previews). */
+  files: Array<{ path: string; before?: string; after: string | null }>;
+}
+
+export interface PipelineStatus {
+  state: PipelineState;
+  url?: string;
+  /** Raw provider status, for display. */
+  raw?: string;
+}
+
+/** A notification to people (SUITE §4 notify). */
+export interface NotificationMessage {
+  /** Lowercased e-mails. */
+  to: string[];
+  cc?: string[];
+  subject: string;
+  /** Plain-text body; providers that support it may use `html`. */
+  text: string;
+  html?: string;
+  /** HTTPS link to the relevant page; empty = no link. */
+  link?: string;
+  /** Free topic for grouping (`gca.reclaim`, `spend.alert`…). */
+  topic?: string;
+  severity?: 'normal' | 'high' | 'critical';
+}
+
+export interface NotificationResult {
+  status: 'sent' | 'skipped' | 'failed';
+  provider: string;
+  error?: string;
+}
+
+/** Row of an append-only `<prefix>_audit_log` table (SUITE §5 "Audit"). */
+export interface AuditEntry {
+  id?: number;
+  occurredAt?: Date;
+  actor: string;
+  action: string;
+  target: string;
+  reason?: string;
+  ticketRef?: string;
+  dryRun: boolean;
+  details?: Record<string, unknown>;
+}
+
+/** Origin of an outbound call (SUITE §5 "Telemetry"). */
+export type TelemetryOrigin = 'UX' | 'JOB' | 'ADMIN';
+export type TelemetryOutcome = 'ok' | 'error' | 'shadow_skip';
+
+export interface TelemetryEvent {
+  target: string;
+  operation: string;
+  origin: TelemetryOrigin;
+  durationMs: number;
+  outcome: TelemetryOutcome;
+  occurredAt?: Date;
+}

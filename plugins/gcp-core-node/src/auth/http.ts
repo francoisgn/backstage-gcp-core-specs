@@ -1,0 +1,93 @@
+import { GcpCoreError, TelemetryOrigin } from '@belayline/backstage-plugin-gcp-core-common';
+import type { TelemetryRecorder } from '../helpers/telemetry';
+import type { GcpAuth } from './types';
+
+export type FetchLike = (
+  url: string,
+  init: { method: string; headers: Record<string, string>; body?: string; signal?: AbortSignal },
+) => Promise<{ status: number; ok: boolean; text(): Promise<string>; headers?: { get(name: string): string | null } }>;
+
+export interface GcpRequest {
+  method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
+  url: string;
+  query?: Record<string, string | number | boolean | undefined>;
+  body?: unknown;
+  /** For telemetry: the API (`cloudidentity`, `serviceusage`…) and the operation. */
+  target: string;
+  operation: string;
+  origin?: TelemetryOrigin;
+}
+
+export interface GcpHttpClient {
+  request<T>(req: GcpRequest): Promise<T>;
+}
+
+export interface GcpHttpClientOptions {
+  auth: GcpAuth;
+  fetch?: FetchLike;
+  telemetry?: TelemetryRecorder;
+  /** Attempts on 429 and 5xx (default 3), with exponential backoff from `retryBaseMs` (default 250 ms). */
+  maxAttempts?: number;
+  retryBaseMs?: number;
+  timeoutMs?: number;
+  sleep?: (ms: number) => Promise<void>;
+}
+
+/**
+ * Authenticated JSON client for Google REST APIs: ADC bearer token, quota project header, bounded retries on 429
+ * and 5xx (Google's guidance: https://docs.cloud.google.com/storage/docs/retry-strategy), telemetry, and the
+ * suite error codes. Response bodies are never logged.
+ */
+export function createGcpHttpClient(options: GcpHttpClientOptions): GcpHttpClient {
+  const doFetch: FetchLike = options.fetch ?? ((url, init) => fetch(url, init) as any);
+  const maxAttempts = options.maxAttempts ?? 3;
+  const base = options.retryBaseMs ?? 250;
+  const sleep = options.sleep ?? (ms => new Promise(r => setTimeout(r, ms)));
+  const timeoutMs = options.timeoutMs ?? 30_000;
+
+  const once = async <T>(req: GcpRequest): Promise<T> => {
+    const url = new URL(req.url);
+    for (const [k, v] of Object.entries(req.query ?? {})) {
+      if (v !== undefined) url.searchParams.set(k, String(v));
+    }
+    const headers = await options.auth.getRequestHeaders();
+    if (req.body !== undefined) headers['content-type'] = 'application/json';
+    for (let attempt = 1; ; attempt++) {
+      const res = await doFetch(url.toString(), {
+        method: req.method ?? 'GET',
+        headers,
+        body: req.body === undefined ? undefined : JSON.stringify(req.body),
+        signal: AbortSignal.timeout(timeoutMs),
+      });
+      if (res.ok) {
+        const text = await res.text();
+        return (text ? JSON.parse(text) : {}) as T;
+      }
+      const retryable = res.status === 429 || res.status >= 500;
+      if (retryable && attempt < maxAttempts) {
+        await sleep(base * 2 ** (attempt - 1));
+        continue;
+      }
+      const details = { target: req.target, operation: req.operation, status: res.status };
+      if (res.status === 404) throw new GcpCoreError('NOT_FOUND', `${req.target} ${req.operation}: not found`, details);
+      if (res.status === 401 || res.status === 403) {
+        throw new GcpCoreError('FORBIDDEN', `${req.target} ${req.operation}: permission denied`, details);
+      }
+      if (res.status === 409) throw new GcpCoreError('CONFLICT', `${req.target} ${req.operation}: conflict`, details);
+      if (retryable) {
+        throw new GcpCoreError('UPSTREAM_UNAVAILABLE', `${req.target} ${req.operation}: unavailable`, details);
+      }
+      throw new GcpCoreError('UPSTREAM_ERROR', `${req.target} ${req.operation}: HTTP ${res.status}`, details);
+    }
+  };
+
+  return {
+    request<T>(req: GcpRequest) {
+      if (!options.telemetry) return once<T>(req);
+      return options.telemetry.track(
+        { target: req.target, operation: req.operation, origin: req.origin ?? 'JOB' },
+        () => once<T>(req),
+      );
+    },
+  };
+}

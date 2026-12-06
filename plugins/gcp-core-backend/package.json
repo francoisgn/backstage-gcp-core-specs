@@ -1,0 +1,57 @@
+{
+  "name": "@belayline/backstage-plugin-gcp-core-backend",
+  "version": "0.1.0",
+  "description": "Optional gcp-core backend plugin: REST /api/gcp-core/v1 (my projects, health) for the shared project picker.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/francoisgn/backstage-gcp-core-specs",
+    "directory": "plugins/gcp-core-backend"
+  },
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "publishConfig": {
+    "access": "public",
+    "main": "dist/index.cjs.js",
+    "types": "dist/index.d.ts"
+  },
+  "backstage": {
+    "role": "backend-plugin",
+    "pluginId": "gcp-core",
+    "pluginPackages": [
+      "@belayline/backstage-plugin-gcp-core-backend",
+      "@belayline/backstage-plugin-gcp-core-common",
+      "@belayline/backstage-plugin-gcp-core-node",
+      "@belayline/backstage-plugin-gcp-core-react"
+    ]
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "backstage-cli package build",
+    "lint": "backstage-cli package lint",
+    "test": "backstage-cli package test",
+    "clean": "backstage-cli package clean",
+    "prepack": "node ../../scripts/prepack-git.cjs",
+    "postpack": "backstage-cli package postpack"
+  },
+  "dependencies": {
+    "@backstage/backend-plugin-api": "^1.12.0",
+    "@backstage/errors": "^1.4.0",
+    "@backstage/plugin-catalog-node": "^3.0.0",
+    "@backstage/plugin-permission-common": "^0.9.13",
+    "@belayline/backstage-plugin-gcp-core-common": "workspace:^",
+    "@belayline/backstage-plugin-gcp-core-node": "workspace:^",
+    "express": "^4.22.1",
+    "express-promise-router": "^4.1.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@backstage/backend-test-utils": "^1.12.0",
+    "@backstage/cli": "^0.36.8",
+    "@types/express": "^4.17.25",
+    "@types/supertest": "^7.2.1",
+    "supertest": "^7.3.2"
+  }
+}
