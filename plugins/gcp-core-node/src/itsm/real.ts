@@ -62,6 +62,11 @@ function descriptionLines(input: ItsmRecordInput): string[] {
   return [...inertText(userText(input), 8000).split('\n'), '', ...facts(input)];
 }
 
+/** Jira Data Center body (wiki renderer): the user text inert in one {noformat} block, then the facts. */
+function jiraWikiDescription(input: ItsmRecordInput): string {
+  return ['{noformat}', inertText(userText(input), 8000), '{noformat}', '', ...facts(input)].join('\n');
+}
+
 /** Markdown body (GitLab, GitHub issues): user text fenced and inert, then the facts. */
 function markdownDescription(input: ItsmRecordInput): string {
   return [inertBlock(userText(input), 8000), '', ...facts(input)].join('\n');
@@ -123,7 +128,9 @@ export function createJiraItsmHook(
                 version: 1,
                 content: lines.filter(l => l !== '').map(text => ({ type: 'paragraph', content: [{ type: 'text', text }] })),
               }
-            : lines.join('\n');
+            : // Data Center renders the description as wiki markup: the user text goes in a {noformat} block, which
+              // the neutralised text cannot close (helpers/inertText breaks every `{macro`).
+              jiraWikiDescription(input);
         const r = await http.request<{ key?: string }>({
           method: 'POST',
           url: `${base}/rest/api/${api}/issue`,

@@ -148,6 +148,18 @@ describe('ITSM ticket text from user input', () => {
     expect(f.description).not.toContain('[~admin]');
     expect(f.summary.length).toBeLessThanOrEqual(255);
   });
+  it('Jira Data Center: the user text is one {noformat} block the text cannot close, then the facts', async () => {
+    const { fetch, seen } = fake(() => ({ status: 201, json: { key: 'C-1' } }));
+    await createJiraItsmHook({ flavor: 'dc', baseUrl: 'https://jira.example.com', projectKey: 'C', authType: 'bearer', token: 't', fetch }).recordEvent({
+      ...input,
+      summary: 'x {noformat} [label|https://evil.example.com] {html}<b>y</b>{html}',
+    });
+    const d: string = JSON.parse(seen[0].body!).fields.description;
+    expect(d.startsWith('{noformat}\n')).toBe(true);
+    expect(d.match(/\{noformat\}/g)).toHaveLength(2);
+    expect(d).not.toMatch(/\{html\}|\[label\|/);
+    expect(d.split('{noformat}')[2]).toContain('Plugin: gcp-api-allowlist');
+  });
 });
 
 describe('webhook hook', () => {

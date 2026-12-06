@@ -1,10 +1,22 @@
 /**
  * User-supplied text written into a merge request, pull request, commit or ticket with the bot's token is rendered
- * inert: forge markup in it is broken with a zero-width space, a block is fenced, and the length is capped.
+ * inert: forge markup in it (quick actions, mentions, references, closing keywords, Jira wiki macros and links) is
+ * broken with a zero-width space, bidirectional controls are dropped, a block is fenced, and the length is capped.
  */
 const ZW = '​';
 const TRUNCATED = '\n… (truncated)';
-const CLOSING = /\b(close[sd]?|fix(?:e[sd])?|resolve[sd]?|implement(?:s|ed|ing)?)(\s)/gi;
+/**
+ * Closing keywords of GitLab (Close, Closes, Closed, Closing, Fix, Fixes, Fixed, Fixing, Resolve, Resolves, Resolved,
+ * Resolving, Implement, Implements, Implemented, Implementing; optional colon) and GitHub (close, closes, closed, fix,
+ * fixes, fixed, resolve, resolves, resolved; optional colon), any case. The official pages
+ * (https://docs.gitlab.com/user/project/issues/managing_issues/#closing-issues-automatically and
+ * https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue)
+ * could not be fetched when this was written: the list is a deliberate superset, and the keyword itself is broken
+ * (a zero-width space after its first letter), so no separator, colon or reference form after it can match.
+ */
+const CLOSING = /\b(?:clos(?:e[sd]?|ing)|fix(?:e[sd]|ing)?|resolv(?:e[sd]?|ing)|implement(?:s|ed|ing)?)\b/gi;
+/** Bidirectional controls (Unicode UAX #9: embeddings, overrides, isolates, marks): text must read as it is. */
+const BIDI = /[\u202A-\u202E\u2066-\u2069\u200E\u200F\u061C]/g;
 
 /** Drops C0 control characters other than tab and newline (and DEL); CRLF becomes LF. */
 function stripControls(text: string): string {
@@ -13,7 +25,7 @@ function stripControls(text: string): string {
     const c = ch.charCodeAt(0);
     if (ch === '\n' || ch === '\t' || (c >= 0x20 && c !== 0x7f)) out += ch;
   }
-  return out;
+  return out.replace(BIDI, '');
 }
 
 function neutralise(text: string): string {
@@ -24,8 +36,11 @@ function neutralise(text: string): string {
     .replace(/(^|[^\w])@(?=[\w-])/g, `$1@${ZW}`)
     .replace(/([#!])(?=\w)/g, `$1${ZW}`)
     .replace(/\[~/g, `[${ZW}~`)
-    .replace(/\{noformat\}/gi, m => `{${ZW}${m.slice(1)}`)
-    .replace(CLOSING, `$1${ZW}$2`);
+    // Jira wiki macros (`{noformat}`, `{html}`, `{code}`…) and links (`[label|url]`) are not formed.
+    .replace(/\{(?=[a-z])/gi, `{${ZW}`)
+    .replace(/\[(?=[^\]\n]*\|)/g, `[${ZW}`)
+    .replace(/\|/g, `${ZW}|`)
+    .replace(CLOSING, m => `${m[0]}${ZW}${m.slice(1)}`);
 }
 
 function cap(text: string, max: number, marker: string): string {
