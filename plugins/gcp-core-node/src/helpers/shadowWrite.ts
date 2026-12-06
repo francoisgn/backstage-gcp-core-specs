@@ -1,11 +1,13 @@
 import type { LoggerService } from '@backstage/backend-plugin-api';
+import { safeErrorSummary } from '@belayline/backstage-plugin-gcp-core-common';
 import type { AuditLog } from './audit';
 
 /**
  * The write boundary of the suite (SUITE §5 "Writes"): every external write goes through `shadowWrite()`. In shadow
  * mode the write is not executed; it is logged and audited with `dry_run = true` and `details.outcome =
  * "shadow_skip"`. Executed writes are audited with `dry_run = false` and `details.outcome = "executed"` (or
- * `"failed"`, then the error is rethrown).
+ * `"failed"` with `details.error` = the suite code and `details.errorMessage` = a redacted message, then the error is
+ * rethrown).
  */
 export interface ShadowWriteOptions<T> {
   shadowMode: boolean;
@@ -46,11 +48,14 @@ export async function shadowWrite<T>(options: ShadowWriteOptions<T>): Promise<Sh
     await options.audit?.append({ ...base, dryRun: false, details: { ...options.details, outcome: 'executed' } });
     return { executed: true, result };
   } catch (error) {
+    const safe = safeErrorSummary(error);
+    options.logger.warn('Write failed', { action: options.action, target: options.target, error: safe.code });
     await options.audit
       ?.append({
         ...base,
         dryRun: false,
-        details: { ...options.details, outcome: 'failed', error: (error as Error)?.message ?? String(error) },
+        // Only the suite code and a redacted message: raw provider text may quote credentialed URLs or tokens.
+        details: { ...options.details, outcome: 'failed', error: safe.code, errorMessage: safe.message },
       })
       .catch(() => undefined);
     throw error;

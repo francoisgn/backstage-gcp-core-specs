@@ -1,4 +1,4 @@
-import { GcpCoreError } from '@belayline/backstage-plugin-gcp-core-common';
+import { GcpCoreError, redactText } from '@belayline/backstage-plugin-gcp-core-common';
 import type { GcpHttpClient } from '../../auth/http';
 import { collect, paginateTokens } from '../../helpers/paginate';
 import type { ServiceState, ServiceUsageClient, ServiceUsageOperation } from '../serviceUsage';
@@ -32,7 +32,7 @@ export function createGoogleServiceUsageClient(options: {
 
   const finish = (op: Operation): ServiceUsageOperation => {
     if (op.error) {
-      throw new GcpCoreError('UPSTREAM_ERROR', `Service Usage operation failed: ${op.error.message ?? 'unknown error'}`, {
+      throw new GcpCoreError('UPSTREAM_ERROR', `Service Usage operation failed: ${redactText(op.error.message ?? 'unknown error')}`, {
         operation: op.name,
         code: op.error.code,
       });

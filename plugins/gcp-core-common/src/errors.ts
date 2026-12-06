@@ -1,3 +1,5 @@
+import { redactText, redactValue } from './redact';
+
 /** Error codes of the suite and their HTTP status (SUITE §5 "REST": `{ error: { code, message, details? } }`). */
 export const GCP_CORE_ERROR_CODES = {
   INVALID_REQUEST: 400,
@@ -36,14 +38,30 @@ export class GcpCoreError extends Error {
   }
 }
 
-/** The error envelope; an unknown error never leaks its message. */
+/** A suite error, also when it comes from another copy of this package (duck typing on name and code). */
+export function isGcpCoreError(error: unknown): error is GcpCoreError {
+  if (error instanceof GcpCoreError) return true;
+  const e = error as { name?: unknown; code?: unknown } | null;
+  return !!e && e.name === 'GcpCoreError' && typeof e.code === 'string' && e.code in GCP_CORE_ERROR_CODES;
+}
+
+/**
+ * What an audit row or a log line may say about an error: the suite code and a redacted message
+ * (`redactText`). An unknown error is `INTERNAL` with no text: raw provider text is never copied.
+ */
+export function safeErrorSummary(error: unknown): { code: GcpCoreErrorCode; message: string } {
+  if (isGcpCoreError(error)) return { code: error.code, message: redactText(error.message) };
+  return { code: 'INTERNAL', message: 'Internal error' };
+}
+
+/** The error envelope: message and string details redacted; an unknown error never leaks its message. */
 export function toErrorBody(error: unknown): ErrorBody {
-  if (error instanceof GcpCoreError) {
+  if (isGcpCoreError(error)) {
     return {
       error: {
         code: error.code,
-        message: error.message,
-        ...(error.details ? { details: error.details } : {}),
+        message: redactText(error.message),
+        ...(error.details ? { details: redactValue(error.details) as Record<string, unknown> } : {}),
       },
     };
   }

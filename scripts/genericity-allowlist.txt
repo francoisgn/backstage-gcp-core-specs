@@ -44,3 +44,6 @@ url-host  *  iam.googleapis.com  # IAM / Workload Identity Federation audience, 
 url-host  *  sts.googleapis.com  # Security Token Service endpoint of Workload Identity Federation, a documented constant
 url-host  *  iamcredentials.googleapis.com  # IAM Service Account Credentials endpoint, a documented constant
 url-host  README.md  img.shields.io  # badge service of the README header (README standard, SUITE §9)
+url-host  *  cheatsheetseries.owasp.org  # OWASP Logging Cheat Sheet cited by the redaction helper
+url-host  *  developer.atlassian.com  # Jira REST API official documentation
+url-host  *  confluence.atlassian.com  # Atlassian official documentation (Jira personal access tokens)

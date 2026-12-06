@@ -6,8 +6,7 @@ import {
   gcpCoreProjectsReadPermission,
   GcpCoreError,
   myProjectsQuerySchema,
-  toErrorBody,
-} from '@belayline/backstage-plugin-gcp-core-common';
+  toErrorBody, safeErrorSummary } from '@belayline/backstage-plugin-gcp-core-common';
 import type { GcpCoreService, UserIdentityResolver } from '@belayline/backstage-plugin-gcp-core-node';
 
 const BACKSTAGE_ERRORS: Record<string, { status: number; code: string; message: string }> = {
@@ -69,7 +68,9 @@ export async function createRouter(options: RouterOptions): Promise<express.Rout
       res.status(error.status).json(toErrorBody(error));
       return;
     }
-    logger.error('gcp-core request failed', { error: (error as Error)?.message });
+    // Code and redacted message only: an upstream message may quote a credentialed URL (#30).
+    const safe = safeErrorSummary(error);
+    logger.error('gcp-core request failed', { error: safe.code, message: safe.message });
     res.status(500).json(toErrorBody(error));
   });
   return router;

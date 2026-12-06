@@ -1,4 +1,5 @@
 import { mockServices } from '@backstage/backend-test-utils';
+import { GcpCoreError } from '@belayline/backstage-plugin-gcp-core-common';
 import {
   advisoryLockKeys,
   collect,
@@ -33,7 +34,7 @@ describe('shadowWrite', () => {
     await expect(
       shadowWrite({ ...base, shadowMode: false, audit, write: async () => { throw new Error('denied'); } }),
     ).rejects.toThrow('denied');
-    expect(audit.entries[0].details).toEqual({ outcome: 'failed', error: 'denied' });
+    expect(audit.entries[0].details).toEqual({ outcome: 'failed', error: 'INTERNAL', errorMessage: 'Internal error' });
   });
 });
 
@@ -100,5 +101,26 @@ describe('guards', () => {
     expect(() => assertTableName('gca_audit_log', '_audit_log')).not.toThrow();
     expect(() => assertTableName('gca_audit_log; drop', '_audit_log')).toThrow();
     expect(() => assertTableName('gca_log', '_audit_log')).toThrow();
+  });
+});
+
+describe('shadowWrite failure audit is sanitised', () => {
+  it('never copies a credentialed URL or a token from the error into the audit or the log', async () => {
+    const audit = createInMemoryAuditLog();
+    const logs: unknown[] = [];
+    const logger = { info: () => {}, warn: (...a: unknown[]) => logs.push(a), error: () => {}, debug: () => {}, child: () => logger } as any;
+    const leak = 'POST https://bot:hunter2@git.example.com/x?private_token=abc failed: Bearer ya29.secret';
+    for (const err of [new Error(leak), new GcpCoreError('UPSTREAM_ERROR', leak)]) {
+      await expect(
+        shadowWrite({ shadowMode: false, logger, action: 'a', target: 't', actor: 'u@example.com', audit, write: async () => Promise.reject(err) }),
+      ).rejects.toBe(err);
+    }
+    const rows = (await audit.list({})).items;
+    const text = JSON.stringify([rows, logs]);
+    for (const secret of ['hunter2', 'abc', 'ya29']) expect(text).not.toContain(secret);
+    expect(rows.map((r: any) => [r.details.error, r.details.errorMessage]).sort()).toEqual([
+      ['INTERNAL', 'Internal error'],
+      ['UPSTREAM_ERROR', 'POST https://git.example.com/x failed: Bearer <redacted>'],
+    ]);
   });
 });
