@@ -1,0 +1,213 @@
+import { DirectoryAccount, GcpCoreError, isValidEmail, normalizeEmail } from '@belayline/backstage-plugin-gcp-core-common';
+import { createHeaderAuth } from '../auth/headerAuth';
+import { createGcpHttpClient, FetchLike } from '../auth/http';
+import type { HttpSeams } from '../itsm/real';
+import { directoryFromLookup, DirectoryProvider } from './index';
+
+/** Reads `a.b.0.c` from a JSON value; undefined when any step is missing. */
+export function jsonPath(value: unknown, path: string): unknown {
+  let cur: unknown = value;
+  for (const key of path.split('.')) {
+    if (cur === null || typeof cur !== 'object') return undefined;
+    cur = (cur as Record<string, unknown>)[key];
+  }
+  return cur;
+}
+
+/** How a directory record maps to a `DirectoryAccount`. */
+export interface HttpDirectoryFields {
+  /** Path of the active flag; absent = every known account is active. */
+  active?: string;
+  /** Values meaning active when the field is not a boolean (default `true`, `active`, `ACTIVE`, `1`). */
+  activeValues?: string[];
+  displayName?: string;
+  managerEmail?: string;
+  /** Account attribute name → path (e.g. `roleCode: job.code`). */
+  attributes?: Record<string, string>;
+}
+
+/** OAuth 2.0 client credentials (RFC 6749 §4.4, https://www.rfc-editor.org/rfc/rfc6749#section-4.4). */
+export interface ClientCredentials {
+  tokenUrl: string;
+  clientId: string;
+  clientSecret: string;
+  scope?: string;
+}
+
+/**
+ * Access token by client credentials, cached until 60 s before `expires_in` (default lifetime 300 s when the server
+ * gives none); concurrent callers share one request; a failure is not cached. Client authentication with HTTP Basic,
+ * id and secret form-encoded first (RFC 6749 §2.3.1, https://www.rfc-editor.org/rfc/rfc6749#section-2.3.1).
+ */
+export function createClientCredentialsTokenSource(options: ClientCredentials & { fetch?: FetchLike; now?: () => number; timeoutMs?: number }) {
+  const doFetch: FetchLike = options.fetch ?? ((url, init) => fetch(url, init) as any);
+  const now = options.now ?? Date.now;
+  let cached: { token: string; expires: number } | undefined;
+  let inflight: Promise<string> | undefined;
+  const basic = Buffer.from(`${encodeURIComponent(options.clientId)}:${encodeURIComponent(options.clientSecret)}`).toString('base64');
+  const load = async () => {
+    const form = new URLSearchParams({ grant_type: 'client_credentials' });
+    if (options.scope) form.set('scope', options.scope);
+    let res: Awaited<ReturnType<FetchLike>>;
+    try {
+      res = await doFetch(options.tokenUrl, {
+        method: 'POST',
+        headers: { authorization: `Basic ${basic}`, 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
+        body: form.toString(),
+        signal: AbortSignal.timeout(options.timeoutMs ?? 15_000),
+      });
+    } catch {
+      throw new GcpCoreError('UPSTREAM_UNAVAILABLE', 'directory token endpoint unreachable');
+    }
+    if (!res.ok) throw new GcpCoreError(res.status === 400 || res.status === 401 ? 'FORBIDDEN' : 'UPSTREAM_ERROR', `directory token endpoint: HTTP ${res.status}`, { status: res.status });
+    let body: { access_token?: unknown; expires_in?: unknown };
+    try {
+      body = JSON.parse(await res.text());
+    } catch {
+      throw new GcpCoreError('UPSTREAM_ERROR', 'directory token endpoint: response is not JSON');
+    }
+    if (typeof body.access_token !== 'string' || !body.access_token) throw new GcpCoreError('UPSTREAM_ERROR', 'directory token endpoint: no access_token');
+    const lifetime = typeof body.expires_in === 'number' && body.expires_in > 0 ? body.expires_in : 300;
+    cached = { token: body.access_token, expires: now() + Math.max(0, lifetime - 60) * 1000 };
+    return body.access_token;
+  };
+  return {
+    async getToken(): Promise<string> {
+      if (cached && cached.expires > now()) return cached.token;
+      inflight ??= load().finally(() => {
+        inflight = undefined;
+      });
+      return inflight;
+    },
+    invalidate() {
+      cached = undefined;
+    },
+  };
+}
+
+/** Options of the `http` directory. */
+export interface HttpDirectoryOptions extends HttpSeams {
+  /** Lookup URL with `{email}` (URL-encoded), e.g. `https://hr.example.com/api/people/{email}`. */
+  url: string;
+  authType: 'bearer' | 'header' | 'oauth2-client-credentials';
+  /** For `header`: the header carrying the token (e.g. `X-Api-Key`). */
+  headerName?: string;
+  token?: string;
+  clientCredentials?: ClientCredentials;
+  fields?: HttpDirectoryFields;
+  /**
+   * Optional second call when the record gives a manager id, not an e-mail: `url` with `{id}`, the id read at
+   * `idField` of the first record, the e-mail at `emailField` of the second.
+   */
+  managerLookup?: { idField: string; url: string; emailField: string };
+}
+
+/**
+ * `http` directory: one GET per person (plus the optional manager lookup), JSON mapped by `fields`. 404 means
+ * unknown; other failures raise (never "inactive" by mistake). A 401 with OAuth2 refreshes the token once. No record
+ * is logged (SUITE.md §5).
+ */
+export function createHttpDirectoryProvider(options: HttpDirectoryOptions): DirectoryProvider {
+  if (!/\{email\}/.test(options.url)) throw new GcpCoreError('CONFIG_INVALID', 'gcpCore.directory.http.url must contain {email}');
+  const oauth = options.authType === 'oauth2-client-credentials';
+  if (oauth && !options.clientCredentials) {
+    throw new GcpCoreError('CONFIG_INVALID', 'gcpCore.directory.http: tokenUrl, clientId and clientSecret are required for oauth2-client-credentials');
+  }
+  const tokens =
+    oauth && options.clientCredentials
+      ? createClientCredentialsTokenSource({ ...options.clientCredentials, fetch: options.fetch })
+      : undefined;
+  const headers = async (): Promise<Record<string, string>> => {
+    if (tokens) return { authorization: `Bearer ${await tokens.getToken()}`, accept: 'application/json' };
+    if (options.authType === 'header') return { [(options.headerName ?? 'x-api-key').toLowerCase()]: options.token ?? '', accept: 'application/json' };
+    return { authorization: `Bearer ${options.token ?? ''}`, accept: 'application/json' };
+  };
+  const http = createGcpHttpClient({ auth: createHeaderAuth(headers), fetch: options.fetch, sleep: options.sleep });
+  const get = async (url: string, operation: string): Promise<unknown | undefined> => {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await http.request<unknown>({ url, target: 'directory', operation });
+      } catch (err) {
+        const e = err as GcpCoreError;
+        if (e.code === 'NOT_FOUND') return undefined;
+        if (tokens && attempt === 0 && (e.details as { status?: number })?.status === 401) {
+          tokens.invalidate();
+          continue;
+        }
+        throw err;
+      }
+    }
+  };
+  const f = options.fields ?? {};
+  const activeValues = new Set((f.activeValues ?? ['true', 'active', 'ACTIVE', '1']).map(String));
+  const str = (v: unknown) => (v === undefined || v === null || typeof v === 'object' ? undefined : String(v));
+
+  return directoryFromLookup('http', async email => {
+    const record = await get(options.url.replace('{email}', encodeURIComponent(email)), 'people.get');
+    if (record === undefined) return undefined;
+    let managerEmail = f.managerEmail ? str(jsonPath(record, f.managerEmail)) : undefined;
+    if (options.managerLookup) {
+      const id = str(jsonPath(record, options.managerLookup.idField));
+      if (id) {
+        const manager = await get(options.managerLookup.url.replace('{id}', encodeURIComponent(id)), 'people.manager');
+        managerEmail = manager === undefined ? undefined : str(jsonPath(manager, options.managerLookup.emailField));
+      }
+    }
+    const rawActive = f.active ? jsonPath(record, f.active) : true;
+    const attributes: Record<string, string> = {};
+    for (const [name, path] of Object.entries(f.attributes ?? {})) {
+      const v = str(jsonPath(record, path));
+      if (v !== undefined) attributes[name] = v;
+    }
+    const account: DirectoryAccount = {
+      email,
+      active: typeof rawActive === 'boolean' ? rawActive : activeValues.has(String(rawActive)),
+      attributes,
+    };
+    const displayName = f.displayName ? str(jsonPath(record, f.displayName)) : undefined;
+    if (displayName) account.displayName = displayName;
+    if (managerEmail && isValidEmail(managerEmail.trim())) account.managerEmail = normalizeEmail(managerEmail);
+    return account;
+  });
+}
+
+/** A catalog User entity as the `catalog` directory reads it. */
+export interface CatalogUser {
+  metadata: { name: string; namespace?: string; title?: string; labels?: Record<string, string> };
+  spec?: { profile?: { email?: string; displayName?: string } };
+}
+
+/**
+ * `catalog` directory: User entities by `spec.profile.email`
+ * (https://backstage.io/docs/features/software-catalog/descriptor-format#kind-user). A user present in the catalog is
+ * active (the catalog has no lifecycle flag); `metadata.labels` become attributes; no manager.
+ */
+export function createCatalogDirectoryProvider(source: { findUsersByEmail(emails: string[]): Promise<CatalogUser[]> }): DirectoryProvider {
+  const toAccount = (u: CatalogUser): DirectoryAccount | undefined => {
+    const raw = u.spec?.profile?.email;
+    if (typeof raw !== 'string' || !isValidEmail(raw.trim())) return undefined;
+    return {
+      email: normalizeEmail(raw),
+      displayName: u.spec?.profile?.displayName ?? u.metadata.title ?? u.metadata.name,
+      active: true,
+      attributes: { ...(u.metadata.labels ?? {}) },
+    };
+  };
+  const lookup = async (emails: string[]) => {
+    const wanted = new Set(emails.map(normalizeEmail));
+    const out = new Map<string, DirectoryAccount>();
+    if (!wanted.size) return out;
+    for (const u of await source.findUsersByEmail([...wanted])) {
+      const a = toAccount(u);
+      if (a && wanted.has(a.email) && !out.has(a.email)) out.set(a.email, a);
+    }
+    return new Map([...out.entries()].sort(([a], [b]) => a.localeCompare(b)));
+  };
+  return {
+    id: 'catalog',
+    async getAccount(email) {
+      return (await lookup([email])).get(normalizeEmail(email));
+    },
+    getAccounts: lookup,
+  };
+}

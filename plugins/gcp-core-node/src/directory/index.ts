@@ -54,3 +54,5 @@ export function createSimulatedDirectoryProvider(accounts: DirectoryAccount[] = 
   const byEmail = new Map(accounts.map(a => [normalizeEmail(a.email), { ...a, email: normalizeEmail(a.email) }]));
   return directoryFromLookup('simulated', async email => byEmail.get(email));
 }
+
+export * from './real';

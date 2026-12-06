@@ -23,4 +23,4 @@ export {
   type BackstageCatalogResolverOptions,
   type CatalogProjectSource,
 } from './catalog';
-export { createCatalogServiceProjectSource, createDeferredCatalogSource } from './catalogSource';
+export { createCatalogServiceProjectSource, createDeferredCatalogSource, type CatalogUserSource } from './catalogSource';
