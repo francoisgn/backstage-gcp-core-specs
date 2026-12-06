@@ -1,5 +1,5 @@
 import type { LoggerService } from '@backstage/backend-plugin-api';
-import type { ItsmRecordInput, ItsmRecordResult } from '@belayline/backstage-plugin-gcp-core-common';
+import type { ItsmRecordInput, ItsmRecordResult } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 
 /** Optional ticket recording of changes (spec §3.2). An implementation never throws: it returns `failed`. */
 export interface GcpItsmHook {

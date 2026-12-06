@@ -1,6 +1,6 @@
 import { ConfigReader } from '@backstage/config';
 import { mockServices } from '@backstage/backend-test-utils';
-import type { AuditEntry } from '@belayline/backstage-plugin-gcp-core-common';
+import type { AuditEntry } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import { attachGcpCoreNotificationService, createGcpCoreService } from './index';
 import type { GcpGitOpsProvider } from '../gitops';
 import type { AuditLog } from '../helpers/audit';

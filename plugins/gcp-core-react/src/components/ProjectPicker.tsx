@@ -1,6 +1,6 @@
 import { useEffect, useId, useState } from 'react';
 import { useApi } from '@backstage/core-plugin-api';
-import type { ProjectAccessLevel, ScopedGcpProject } from '@belayline/backstage-plugin-gcp-core-common';
+import type { ProjectAccessLevel, ScopedGcpProject } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import { gcpCoreApiRef } from '../api';
 
 /**

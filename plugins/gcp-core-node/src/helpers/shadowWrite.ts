@@ -1,5 +1,5 @@
 import type { LoggerService } from '@backstage/backend-plugin-api';
-import { GcpCoreError, safeErrorSummary } from '@belayline/backstage-plugin-gcp-core-common';
+import { GcpCoreError, safeErrorSummary } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import type { AuditLog } from './audit';
 
 /**

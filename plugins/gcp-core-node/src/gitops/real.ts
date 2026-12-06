@@ -1,4 +1,4 @@
-import { GcpCoreError, safeErrorSummary, GitOpsChangeRequestRef, PipelineState, PipelineStatus } from '@belayline/backstage-plugin-gcp-core-common';
+import { GcpCoreError, safeErrorSummary, GitOpsChangeRequestRef, PipelineState, PipelineStatus } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import { createHeaderAuth } from '../auth/headerAuth';
 import { createGcpHttpClient, GcpHttpClient } from '../auth/http';
 import { githubHeaders, githubRepo, gitlabHeaders, HttpSeams } from '../itsm/real';

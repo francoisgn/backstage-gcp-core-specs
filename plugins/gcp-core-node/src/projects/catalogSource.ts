@@ -1,7 +1,7 @@
 import type { AuthService } from '@backstage/backend-plugin-api';
 import { CATALOG_FILTER_EXISTS } from '@backstage/catalog-client';
 import type { CatalogService } from '@backstage/plugin-catalog-node';
-import { GcpCoreError } from '@belayline/backstage-plugin-gcp-core-common';
+import { GcpCoreError } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import type { CatalogUser } from '../directory/real';
 import type { AnnotatedEntity, CatalogProjectSource } from './catalog';
 

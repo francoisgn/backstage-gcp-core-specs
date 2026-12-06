@@ -1,7 +1,7 @@
 {
-  "name": "@belayline/backstage-plugin-gcp-core-common",
+  "name": "@gcp-backstage/backstage-plugin-gcp-core-common",
   "version": "0.1.0",
-  "description": "Isomorphic contracts of the gcp-core foundation of the Belayline GCP suite for Backstage: project access types, directory and ITSM DTOs, permissions, error codes, CSV sanitizer.",
+  "description": "Isomorphic contracts of the gcp-core foundation of the GCP plugin suite for Backstage: project access types, directory and ITSM DTOs, permissions, error codes, CSV sanitizer.",
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
@@ -20,10 +20,10 @@
     "role": "common-library",
     "pluginId": "gcp-core",
     "pluginPackages": [
-      "@belayline/backstage-plugin-gcp-core-backend",
-      "@belayline/backstage-plugin-gcp-core-common",
-      "@belayline/backstage-plugin-gcp-core-node",
-      "@belayline/backstage-plugin-gcp-core-react"
+      "@gcp-backstage/backstage-plugin-gcp-core-backend",
+      "@gcp-backstage/backstage-plugin-gcp-core-common",
+      "@gcp-backstage/backstage-plugin-gcp-core-node",
+      "@gcp-backstage/backstage-plugin-gcp-core-react"
     ]
   },
   "files": [

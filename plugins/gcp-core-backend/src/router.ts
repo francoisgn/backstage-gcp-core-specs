@@ -6,8 +6,8 @@ import {
   gcpCoreProjectsReadPermission,
   GcpCoreError,
   myProjectsQuerySchema,
-  toErrorBody, safeErrorSummary } from '@belayline/backstage-plugin-gcp-core-common';
-import type { GcpCoreService, UserIdentityResolver } from '@belayline/backstage-plugin-gcp-core-node';
+  toErrorBody, safeErrorSummary } from '@gcp-backstage/backstage-plugin-gcp-core-common';
+import type { GcpCoreService, UserIdentityResolver } from '@gcp-backstage/backstage-plugin-gcp-core-node';
 
 const BACKSTAGE_ERRORS: Record<string, { status: number; code: string; message: string }> = {
   AuthenticationError: { status: 401, code: 'UNAUTHENTICATED', message: 'Authentication required' },

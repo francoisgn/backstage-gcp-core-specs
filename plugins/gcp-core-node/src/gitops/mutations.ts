@@ -1,4 +1,4 @@
-import type { GitOpsChangeResult } from '@belayline/backstage-plugin-gcp-core-common';
+import type { GitOpsChangeResult } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import type { FileMutation } from './types';
 
 /** Stable JSON: keys sorted recursively, 2-space indent, trailing newline (deterministic diffs). */

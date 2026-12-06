@@ -1,4 +1,4 @@
-import { GcpCoreError, normalizeEmail } from '@belayline/backstage-plugin-gcp-core-common';
+import { GcpCoreError, normalizeEmail } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import type { GcpHttpClient } from '../../auth/http';
 import { collect, paginateTokens } from '../../helpers/paginate';
 import type { CloudIdentityGroupsClient, GroupMember } from '../cloudIdentityGroups';

@@ -1,7 +1,7 @@
 import type { LoggerService } from '@backstage/backend-plugin-api';
 import { shadowGitOpsProvider, shadowItsmHook, shadowNotificationProvider } from './shadowProviders';
 import type { Config } from '@backstage/config';
-import { GcpCoreError, PROJECT_ACCESS_LEVELS, ProjectAccessLevel } from '@belayline/backstage-plugin-gcp-core-common';
+import { GcpCoreError, PROJECT_ACCESS_LEVELS, ProjectAccessLevel } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import { createAdcAuth, createSimulatedAuth } from '../auth/adc';
 import { createGcpHttpClient, FetchLike } from '../auth/http';
 import { createInMemoryTelemetryRecorder } from '../helpers/telemetry';

@@ -1,4 +1,4 @@
-import type { ScopedGcpProject } from '@belayline/backstage-plugin-gcp-core-common';
+import type { ScopedGcpProject } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import type { GcpHttpClient } from '../auth/http';
 import { collect, paginateTokens } from '../helpers/paginate';
 import { DEFAULT_SIMULATED_PROJECTS, SimulatedProject } from '../projects/simulated';

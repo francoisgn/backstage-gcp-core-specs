@@ -4,7 +4,7 @@ import {
   myProjectsResponseSchema,
   ProjectAccessLevel,
   ScopedGcpProject,
-} from '@belayline/backstage-plugin-gcp-core-common';
+} from '@gcp-backstage/backstage-plugin-gcp-core-common';
 
 /** Client of the optional gcp-core backend (`/api/gcp-core/v1`). */
 export interface GcpCoreApi {

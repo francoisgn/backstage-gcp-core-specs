@@ -1,5 +1,5 @@
 {
-  "name": "@belayline/backstage-plugin-gcp-core-backend",
+  "name": "@gcp-backstage/backstage-plugin-gcp-core-backend",
   "version": "0.1.0",
   "description": "Optional gcp-core backend plugin: REST /api/gcp-core/v1 (my projects, health) for the shared project picker.",
   "license": "Apache-2.0",
@@ -19,10 +19,10 @@
     "role": "backend-plugin",
     "pluginId": "gcp-core",
     "pluginPackages": [
-      "@belayline/backstage-plugin-gcp-core-backend",
-      "@belayline/backstage-plugin-gcp-core-common",
-      "@belayline/backstage-plugin-gcp-core-node",
-      "@belayline/backstage-plugin-gcp-core-react"
+      "@gcp-backstage/backstage-plugin-gcp-core-backend",
+      "@gcp-backstage/backstage-plugin-gcp-core-common",
+      "@gcp-backstage/backstage-plugin-gcp-core-node",
+      "@gcp-backstage/backstage-plugin-gcp-core-react"
     ]
   },
   "files": [
@@ -41,8 +41,8 @@
     "@backstage/errors": "^1.4.0",
     "@backstage/plugin-catalog-node": "^3.0.0",
     "@backstage/plugin-permission-common": "^0.9.13",
-    "@belayline/backstage-plugin-gcp-core-common": "workspace:^",
-    "@belayline/backstage-plugin-gcp-core-node": "workspace:^",
+    "@gcp-backstage/backstage-plugin-gcp-core-common": "workspace:^",
+    "@gcp-backstage/backstage-plugin-gcp-core-node": "workspace:^",
     "express": "^4.22.1",
     "express-promise-router": "^4.1.0",
     "zod": "^4.6.7"

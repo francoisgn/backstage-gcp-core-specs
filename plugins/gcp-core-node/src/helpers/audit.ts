@@ -1,5 +1,5 @@
 import type { Knex } from 'knex';
-import type { AuditEntry } from '@belayline/backstage-plugin-gcp-core-common';
+import type { AuditEntry } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import { assertTableName } from './tableName';
 
 /**

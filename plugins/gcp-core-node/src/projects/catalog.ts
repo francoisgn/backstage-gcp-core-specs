@@ -4,7 +4,7 @@ import {
   maxAccessLevel,
   ProjectAccessLevel,
   ScopedGcpProject,
-} from '@belayline/backstage-plugin-gcp-core-common';
+} from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import type { ProjectInventory } from '../inventory';
 import { resolverFromLister } from './base';
 import type { GcpProjectAccessResolver } from './types';

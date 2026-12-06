@@ -1,5 +1,5 @@
 import { GoogleAuth } from 'google-auth-library';
-import { GcpCoreError } from '@belayline/backstage-plugin-gcp-core-common';
+import { GcpCoreError } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import { CLOUD_PLATFORM_SCOPE, GcpAuth } from './types';
 
 /** ADC settings; `googleAuth` is injectable so tests never touch real credentials. */

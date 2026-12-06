@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto';
-import { GcpCoreError, ItsmRecordInput, ItsmRecordResult, safeErrorSummary } from '@belayline/backstage-plugin-gcp-core-common';
+import { GcpCoreError, ItsmRecordInput, ItsmRecordResult, safeErrorSummary } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import { createHeaderAuth } from '../auth/headerAuth';
 import { createGcpHttpClient, FetchLike, GcpHttpClient } from '../auth/http';
 import type { GcpItsmHook } from './index';

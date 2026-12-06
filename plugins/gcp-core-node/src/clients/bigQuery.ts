@@ -1,4 +1,4 @@
-import { GcpCoreError } from '@belayline/backstage-plugin-gcp-core-common';
+import { GcpCoreError } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 
 /** A named query parameter (https://docs.cloud.google.com/bigquery/docs/parameterized-queries). */
 export type BigQueryParam = string | number | boolean | null | Date;

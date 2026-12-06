@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Knex } from 'knex';
-import { GcpCoreError } from '@belayline/backstage-plugin-gcp-core-common';
+import { GcpCoreError } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 
 /** Two signed 32-bit keys from a SHA-256 of the lock name (stable across processes and releases). */
 export function advisoryLockKeys(name: string): [number, number] {

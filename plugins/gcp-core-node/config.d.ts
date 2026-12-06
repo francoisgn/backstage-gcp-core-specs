@@ -1,5 +1,5 @@
 export interface Config {
-  /** gcp-core: shared foundation of the Belayline GCP suite (every key: templates/app-config.example.yaml). */
+  /** gcp-core: shared foundation of the GCP plugin suite for Backstage (every key: templates/app-config.example.yaml). */
   gcpCore?: {
     /** Default true: external writes are skipped, logged and audited as shadow_skip. */
     shadowMode?: boolean;

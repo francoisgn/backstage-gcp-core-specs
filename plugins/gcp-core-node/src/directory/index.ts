@@ -1,4 +1,4 @@
-import { DirectoryAccount, DirectoryActivity, normalizeEmail } from '@belayline/backstage-plugin-gcp-core-common';
+import { DirectoryAccount, DirectoryActivity, normalizeEmail } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 
 /**
  * The adopter's people directory (HR system, IdP export, catalog), used to know whether a person is still active,

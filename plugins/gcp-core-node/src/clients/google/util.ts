@@ -1,4 +1,4 @@
-import { GcpCoreError, isValidEmail, normalizeEmail } from '@belayline/backstage-plugin-gcp-core-common';
+import { GcpCoreError, isValidEmail, normalizeEmail } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 
 /**
  * A value placed in a URL path (project id or number, service name, folder number): letters, digits, `.`, `:`

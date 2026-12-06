@@ -1,7 +1,7 @@
 import { coreServices, createBackendPlugin } from '@backstage/backend-plugin-api';
 import { catalogServiceRef } from '@backstage/plugin-catalog-node';
-import { gcpCorePermissions } from '@belayline/backstage-plugin-gcp-core-common';
-import { createUserIdentityResolver, gcpCoreServiceRef } from '@belayline/backstage-plugin-gcp-core-node';
+import { gcpCorePermissions } from '@gcp-backstage/backstage-plugin-gcp-core-common';
+import { createUserIdentityResolver, gcpCoreServiceRef } from '@gcp-backstage/backstage-plugin-gcp-core-node';
 import { createRouter } from './router';
 
 /**

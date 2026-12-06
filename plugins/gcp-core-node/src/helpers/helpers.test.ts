@@ -1,5 +1,5 @@
 import { mockServices } from '@backstage/backend-test-utils';
-import { GcpCoreError } from '@belayline/backstage-plugin-gcp-core-common';
+import { GcpCoreError } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import {
   advisoryLockKeys,
   collect,

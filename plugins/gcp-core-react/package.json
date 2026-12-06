@@ -1,5 +1,5 @@
 {
-  "name": "@belayline/backstage-plugin-gcp-core-react",
+  "name": "@gcp-backstage/backstage-plugin-gcp-core-react",
   "version": "0.1.0",
   "description": "Frontend library of the gcp-core foundation: ProjectPicker, CsvExportButton, AuditLogTable, KpiTile, PeriodSelector, ShadowModeBadge, StatusChip, EmptyState and the suite theme tokens.",
   "license": "Apache-2.0",
@@ -20,10 +20,10 @@
     "role": "web-library",
     "pluginId": "gcp-core",
     "pluginPackages": [
-      "@belayline/backstage-plugin-gcp-core-backend",
-      "@belayline/backstage-plugin-gcp-core-common",
-      "@belayline/backstage-plugin-gcp-core-node",
-      "@belayline/backstage-plugin-gcp-core-react"
+      "@gcp-backstage/backstage-plugin-gcp-core-backend",
+      "@gcp-backstage/backstage-plugin-gcp-core-common",
+      "@gcp-backstage/backstage-plugin-gcp-core-node",
+      "@gcp-backstage/backstage-plugin-gcp-core-react"
     ]
   },
   "files": [
@@ -39,7 +39,7 @@
   },
   "dependencies": {
     "@backstage/core-plugin-api": "^1.13.0",
-    "@belayline/backstage-plugin-gcp-core-common": "workspace:^"
+    "@gcp-backstage/backstage-plugin-gcp-core-common": "workspace:^"
   },
   "devDependencies": {
     "@backstage/cli": "^0.36.8",

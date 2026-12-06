@@ -1,4 +1,4 @@
-import { SUITE_THEME } from '@belayline/backstage-plugin-gcp-core-common';
+import { SUITE_THEME } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 
 /**
  * Theme tokens of the suite (SUITE §8). Components use them as CSS custom properties with these values as

@@ -1,7 +1,7 @@
 import { stringifyEntityRef } from '@backstage/catalog-model';
 import type { Config } from '@backstage/config';
 import { createTransport } from 'nodemailer';
-import { GcpCoreError, isValidEmail, normalizeEmail, NotificationMessage, NotificationResult } from '@belayline/backstage-plugin-gcp-core-common';
+import { GcpCoreError, isValidEmail, normalizeEmail, NotificationMessage, NotificationResult } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import type { CatalogUser } from '../directory/real';
 import type { NotificationProvider } from './index';
 

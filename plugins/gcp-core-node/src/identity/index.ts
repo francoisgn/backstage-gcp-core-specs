@@ -1,6 +1,6 @@
 import type { AuthService, BackstageCredentials, UserInfoService } from '@backstage/backend-plugin-api';
 import type { CatalogService } from '@backstage/plugin-catalog-node';
-import { GcpCoreError, isValidEmail, normalizeEmail } from '@belayline/backstage-plugin-gcp-core-common';
+import { GcpCoreError, isValidEmail, normalizeEmail } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 
 /** Who is calling, as the suite's resolvers need it (SUITE §5 "Identity": the lowercased e-mail is the key). */
 export interface SuiteUserIdentity {

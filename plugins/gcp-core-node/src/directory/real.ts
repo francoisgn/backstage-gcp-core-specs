@@ -1,4 +1,4 @@
-import { DirectoryAccount, DirectoryActivity, GcpCoreError, isValidEmail, normalizeEmail } from '@belayline/backstage-plugin-gcp-core-common';
+import { DirectoryAccount, DirectoryActivity, GcpCoreError, isValidEmail, normalizeEmail } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import { createHeaderAuth } from '../auth/headerAuth';
 import { createGcpHttpClient, FetchLike } from '../auth/http';
 import type { HttpSeams } from '../itsm/real';

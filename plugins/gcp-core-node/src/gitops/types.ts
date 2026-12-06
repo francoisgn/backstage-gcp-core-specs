@@ -2,7 +2,7 @@ import type {
   GitOpsChangeRequestRef,
   GitOpsChangeResult,
   PipelineStatus,
-} from '@belayline/backstage-plugin-gcp-core-common';
+} from '@gcp-backstage/backstage-plugin-gcp-core-common';
 
 /**
  * A deterministic change of one file (spec §3.3). `apply` receives the current content (undefined when the file

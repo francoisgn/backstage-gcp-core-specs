@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto';
-import type { ItsmRecordInput } from '@belayline/backstage-plugin-gcp-core-common';
+import type { ItsmRecordInput } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import type { FetchLike } from '../auth/http';
 import { createGithubIssueItsmHook, createGitlabIssueItsmHook, createJiraItsmHook, createWebhookItsmHook } from './real';
 

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { GcpCoreError } from '@belayline/backstage-plugin-gcp-core-common';
+import { GcpCoreError } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import type { GcpHttpClient } from '../../auth/http';
 import type { BigQueryParam, BigQueryQuery, BigQueryReader } from '../bigQuery';
 import { pathSegment } from './util';

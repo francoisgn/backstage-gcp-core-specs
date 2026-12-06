@@ -1,5 +1,5 @@
 {
-  "name": "@belayline/backstage-plugin-gcp-core-node",
+  "name": "@gcp-backstage/backstage-plugin-gcp-core-node",
   "version": "0.1.0",
   "description": "Backend library of the gcp-core foundation: GcpCoreService (ADC auth, project access resolvers, ITSM, GitOps, directory, notifications), Google clients with simulated twins, shadow writes, advisory locks, audit, CSV and telemetry helpers.",
   "license": "Apache-2.0",
@@ -19,10 +19,10 @@
     "role": "node-library",
     "pluginId": "gcp-core",
     "pluginPackages": [
-      "@belayline/backstage-plugin-gcp-core-backend",
-      "@belayline/backstage-plugin-gcp-core-common",
-      "@belayline/backstage-plugin-gcp-core-node",
-      "@belayline/backstage-plugin-gcp-core-react"
+      "@gcp-backstage/backstage-plugin-gcp-core-backend",
+      "@gcp-backstage/backstage-plugin-gcp-core-common",
+      "@gcp-backstage/backstage-plugin-gcp-core-node",
+      "@gcp-backstage/backstage-plugin-gcp-core-react"
     ]
   },
   "files": [
@@ -45,7 +45,7 @@
     "@backstage/errors": "^1.4.0",
     "@backstage/plugin-catalog-node": "^3.0.0",
     "@backstage/plugin-notifications-node": "^0.2.32",
-    "@belayline/backstage-plugin-gcp-core-common": "workspace:^",
+    "@gcp-backstage/backstage-plugin-gcp-core-common": "workspace:^",
     "google-auth-library": "^9.15.1",
     "knex": "^3.0.0",
     "nodemailer": "^10.6.1",

@@ -1,5 +1,5 @@
 import { Readable } from 'node:stream';
-import { CsvColumn, CsvOptions, toCsvLines } from '@belayline/backstage-plugin-gcp-core-common';
+import { CsvColumn, CsvOptions, toCsvLines } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 
 /**
  * Streams a CSV export of every row (SUITE §5 "CSV"), formula-injection safe (see `sanitizeCsvCell`). Accepts a

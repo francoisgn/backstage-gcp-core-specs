@@ -5,7 +5,7 @@ import {
   TelemetryEvent,
   TelemetryOrigin,
   TelemetryOutcome,
-} from '@belayline/backstage-plugin-gcp-core-common';
+} from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import { assertTableName } from './tableName';
 
 /**

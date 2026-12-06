@@ -1,4 +1,4 @@
-import type { ProjectAccessLevel, ScopedGcpProject } from '@belayline/backstage-plugin-gcp-core-common';
+import type { ProjectAccessLevel, ScopedGcpProject } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 
 /**
  * Answers "which GCP projects can the signed-in user view or configure, and at which level?" (spec §3.1).

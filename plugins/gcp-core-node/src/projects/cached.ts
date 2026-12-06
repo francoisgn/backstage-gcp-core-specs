@@ -1,4 +1,4 @@
-import { normalizeEmail, ScopedGcpProject } from '@belayline/backstage-plugin-gcp-core-common';
+import { normalizeEmail, ScopedGcpProject } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import { resolverFromLister } from './base';
 import type { GcpProjectAccessResolver } from './types';
 

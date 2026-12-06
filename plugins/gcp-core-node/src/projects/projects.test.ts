@@ -1,4 +1,4 @@
-import { ScopedGcpProject } from '@belayline/backstage-plugin-gcp-core-common';
+import { ScopedGcpProject } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import {
   createCachedProjectAccessResolver,
   createCompositeProjectAccessResolver,

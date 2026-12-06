@@ -39,7 +39,7 @@ function attachPluginServices(
  * `gcpCoreServiceRef` (https://backstage.io/docs/backend-system/architecture/services).
  */
 export const gcpCoreServiceRef = createServiceRef<GcpCoreService>({
-  id: 'belayline.gcp-core',
+  id: 'gcp-backstage.gcp-core',
   scope: 'plugin',
   defaultFactory: async service =>
     createServiceFactory({

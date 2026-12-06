@@ -1,4 +1,4 @@
-import { normalizeEmail } from '@belayline/backstage-plugin-gcp-core-common';
+import { normalizeEmail } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 
 /** Member of a Cloud Identity group (https://docs.cloud.google.com/identity/docs/reference/rest/v1/groups.memberships). */
 export interface GroupMember {

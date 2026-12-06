@@ -1,4 +1,4 @@
-import { GcpCoreError, maxAccessLevel, ProjectAccessLevel, ScopedGcpProject } from '@belayline/backstage-plugin-gcp-core-common';
+import { GcpCoreError, maxAccessLevel, ProjectAccessLevel, ScopedGcpProject } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import type { CloudAssetClient, CloudIdentityGroupsClient, IamPolicySearchResult } from '../clients';
 import type { ProjectInventory } from '../inventory';
 import { resolverFromLister } from './base';

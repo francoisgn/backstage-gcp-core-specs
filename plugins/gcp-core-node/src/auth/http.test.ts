@@ -1,4 +1,4 @@
-import { GcpCoreError } from '@belayline/backstage-plugin-gcp-core-common';
+import { GcpCoreError } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import { createSimulatedAuth } from './adc';
 import { createGcpHttpClient, FetchLike } from './http';
 import { createInMemoryTelemetryRecorder } from '../helpers/telemetry';

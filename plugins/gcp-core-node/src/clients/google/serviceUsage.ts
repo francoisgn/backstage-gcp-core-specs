@@ -1,4 +1,4 @@
-import { GcpCoreError, redactText } from '@belayline/backstage-plugin-gcp-core-common';
+import { GcpCoreError, redactText } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import type { GcpHttpClient } from '../../auth/http';
 import { collect, paginateTokens } from '../../helpers/paginate';
 import type { ServiceState, ServiceUsageClient, ServiceUsageOperation } from '../serviceUsage';

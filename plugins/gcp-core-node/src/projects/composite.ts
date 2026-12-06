@@ -1,4 +1,4 @@
-import { compareAccessLevels, ScopedGcpProject } from '@belayline/backstage-plugin-gcp-core-common';
+import { compareAccessLevels, ScopedGcpProject } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import { resolverFromLister } from './base';
 import type { GcpProjectAccessResolver } from './types';
 

@@ -1,4 +1,4 @@
-import { GcpCoreError, TelemetryOrigin } from '@belayline/backstage-plugin-gcp-core-common';
+import { GcpCoreError, TelemetryOrigin } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import type { TelemetryRecorder } from '../helpers/telemetry';
 import type { GcpAuth } from './types';
 

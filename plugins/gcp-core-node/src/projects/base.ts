@@ -5,7 +5,7 @@ import {
   normalizeEmail,
   ProjectAccessLevel,
   ScopedGcpProject,
-} from '@belayline/backstage-plugin-gcp-core-common';
+} from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import type { GcpProjectAccessResolver } from './types';
 
 /** E-mails are normalised (prefix dropped, lowercased); catalog entity refs (`group:default/x`) are only lowercased. */

@@ -1,5 +1,5 @@
 import type { Config } from '@backstage/config';
-import { GcpCoreError } from '@belayline/backstage-plugin-gcp-core-common';
+import { GcpCoreError } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 
 /** Accepted values of `gcpCore.accessResolver.mode`. */
 export const ACCESS_RESOLVER_MODES = ['gcp-iam', 'cloud-identity-group', 'backstage-catalog', 'composite', 'simulated'] as const;

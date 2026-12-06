@@ -1,5 +1,5 @@
 import type { LoggerService } from '@backstage/backend-plugin-api';
-import type { NotificationMessage, NotificationResult } from '@belayline/backstage-plugin-gcp-core-common';
+import type { NotificationMessage, NotificationResult } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 
 /**
  * Sends a message to people (SUITE §4 notify): `smtp`, `log`, `backstage-notifications`, `simulated`. A provider

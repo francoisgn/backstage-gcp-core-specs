@@ -3,7 +3,7 @@
  * keeps the same promises, so a plugin tested against the simulator behaves the same in production.
  */
 import { mockServices } from '@backstage/backend-test-utils';
-import type { ItsmRecordInput } from '@belayline/backstage-plugin-gcp-core-common';
+import type { ItsmRecordInput } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import type { FetchLike } from '../auth/http';
 import { createCatalogDirectoryProvider, createHttpDirectoryProvider, createSimulatedDirectoryProvider, DirectoryProvider } from '../directory';
 import { createGithubGitOpsProvider, createGitlabGitOpsProvider, createSimulatedGitOpsProvider, GcpGitOpsProvider } from '../gitops';

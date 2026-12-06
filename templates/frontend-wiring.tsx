@@ -3,7 +3,7 @@
 
 // New frontend system (`createApp` from @backstage/frontend-defaults): register the API with an extension.
 import { ApiBlueprint, createFrontendModule, discoveryApiRef, fetchApiRef } from '@backstage/frontend-plugin-api';
-import { GcpCoreClient, gcpCoreApiRef } from '@belayline/backstage-plugin-gcp-core-react';
+import { GcpCoreClient, gcpCoreApiRef } from '@gcp-backstage/backstage-plugin-gcp-core-react';
 
 export const gcpCoreApiModule = createFrontendModule({
   pluginId: 'app',

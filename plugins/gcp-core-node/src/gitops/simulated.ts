@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import type { GitOpsChangeRequestRef, PipelineStatus } from '@belayline/backstage-plugin-gcp-core-common';
+import type { GitOpsChangeRequestRef, PipelineStatus } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import { planMutations } from './mutations';
 import type { GcpGitOpsProvider, GitOpsChangeRequestInput } from './types';
 
