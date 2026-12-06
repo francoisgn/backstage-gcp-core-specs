@@ -116,6 +116,10 @@ describe('gcp-iam resolver', () => {
     expect((await trusted.listUserProjects('dev@example.com', ['team@example.com'])).map(p => p.projectId)).toEqual(['demo-payments-dev']);
   });
 
+  it('refuses a wildcard role at construction instead of matching it literally', () => {
+    expect(() => make([], {}, { configureRoles: ['projects/*/roles/projectAdmin*'] })).toThrow(/wildcard/);
+  });
+
   it('fails whole when one policy search fails (no partial list)', async () => {
     const r = createGcpIamResolver({
       cloudAsset: { searchAllIamPolicies: async () => Promise.reject(Object.assign(new Error('x'), { code: 'FORBIDDEN' })), searchAllResources: async () => [] },
@@ -167,6 +171,14 @@ describe('cloud-identity-group resolver', () => {
       'demo-payments-prd',
       'demo-search-dev',
     ]);
+  });
+
+  it('a mapping folder is accepted as 123 or folders/123', async () => {
+    const groups = createSimulatedCloudIdentityGroupsClient({ 'leads@example.com': ['dev@example.com'] });
+    for (const folder of ['1002', 'folders/1002']) {
+      const r = createCloudIdentityGroupResolver({ inventory, groups, mappings: [{ group: 'leads@example.com', level: 'read', folders: [folder] }] });
+      expect((await r.listUserProjects('dev@example.com', [])).length).toBeGreaterThan(0);
+    }
   });
 
   it('refuses a pattern without the {project} placeholder', () => {

@@ -42,6 +42,13 @@ describeDb('PostgreSQL helpers', () => {
     expect((await collect(audit.iterate())).map(e => e.target)).toEqual(['t2', 't1', 't0']);
   });
 
+  it('two replicas creating the tables at the same time both succeed', async () => {
+    const knex = await databases.init(id);
+    await Promise.all([ensureAuditLogTable(knex, 'race_audit_log'), ensureAuditLogTable(knex, 'race_audit_log')]);
+    await Promise.all([ensureTelemetryTable(knex, 'race_call_telemetry'), ensureTelemetryTable(knex, 'race_call_telemetry')]);
+    expect(await knex.schema.hasTable('race_audit_log')).toBe(true);
+  });
+
   it('telemetry: records and purges after the retention', async () => {
     const knex = await databases.init(id);
     await ensureTelemetryTable(knex, 'test_call_telemetry');

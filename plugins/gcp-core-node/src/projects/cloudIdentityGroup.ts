@@ -1,4 +1,9 @@
-import { GcpCoreError, maxAccessLevel, ProjectAccessLevel, ScopedGcpProject } from '@belayline/backstage-plugin-gcp-core-common';
+import {
+  GcpCoreError,
+  maxAccessLevel,
+  ProjectAccessLevel,
+  ScopedGcpProject,
+} from '@belayline/backstage-plugin-gcp-core-common';
 import type { CloudIdentityGroupsClient } from '../clients';
 import type { ProjectInventory } from '../inventory';
 import { resolverFromLister } from './base';
@@ -35,7 +40,10 @@ const PROJECT_ID = '([a-z][a-z0-9-]{4,28}[a-z0-9])';
 function compilePattern(pattern: string): RegExp {
   const parts = pattern.trim().toLowerCase().split('{project}');
   if (parts.length !== 2) {
-    throw new GcpCoreError('CONFIG_INVALID', `gcpCore.accessResolver.groupPattern: "${pattern}" must contain {project} once`);
+    throw new GcpCoreError(
+      'CONFIG_INVALID',
+      `gcpCore.accessResolver.groupPattern: "${pattern}" must contain {project} once`,
+    );
   }
   const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return new RegExp(`^${esc(parts[0])}${PROJECT_ID}${esc(parts[1])}$`);
@@ -45,42 +53,79 @@ function compilePattern(pattern: string): RegExp {
  * `cloud-identity-group` (spec §3.1): levels from group membership only, through naming patterns (the project id is
  * read from the group e-mail) and explicit mappings. Only projects present in the inventory are returned.
  */
-export function createCloudIdentityGroupResolver(options: CloudIdentityGroupResolverOptions): GcpProjectAccessResolver {
+export function createCloudIdentityGroupResolver(
+  options: CloudIdentityGroupResolverOptions,
+): GcpProjectAccessResolver {
   const patterns: Array<[RegExp, ProjectAccessLevel]> = [];
-  if (options.configurePattern) patterns.push([compilePattern(options.configurePattern), 'configure']);
-  if (options.readPattern) patterns.push([compilePattern(options.readPattern), 'read']);
-  const mappings = (options.mappings ?? []).map(m => ({ ...m, group: m.group.trim().toLowerCase() }));
+  if (options.configurePattern)
+    patterns.push([compilePattern(options.configurePattern), 'configure']);
+  if (options.readPattern)
+    patterns.push([compilePattern(options.readPattern), 'read']);
+  const mappings = (options.mappings ?? []).map(m => ({
+    ...m,
+    group: m.group.trim().toLowerCase(),
+  }));
 
-  return resolverFromLister('cloud-identity-group', async (email, userGroups) => {
-    // Group membership is proven by Cloud Identity only; e-mails supplied by the caller (catalog Group entities) count
-    // only when the adopter declares that source trusted (`trustCallerGroups`).
-    const groups = new Set(options.trustCallerGroups ? userGroups.filter(g => g.includes('@') && !g.includes('/')) : []);
-    if (options.groups) for (const g of await options.groups.listUserGroups(email)) groups.add(g);
-    const byProject = new Map<string, ProjectAccessLevel>();
-    const byFolder = new Map<string, ProjectAccessLevel>();
-    const grant = (map: Map<string, ProjectAccessLevel>, key: string, level: ProjectAccessLevel) => {
-      const prev = map.get(key);
-      map.set(key, prev ? maxAccessLevel([prev, level])! : level);
-    };
-    for (const g of groups) {
-      for (const [re, level] of patterns) {
-        const m = re.exec(g);
-        if (m) grant(byProject, m[1], level);
-      }
-    }
-    for (const m of mappings) {
-      if (!groups.has(m.group)) continue;
-      for (const p of m.projects ?? []) grant(byProject, p, m.level);
-      for (const f of m.folders ?? []) grant(byFolder, f, m.level);
-    }
-    if (!byProject.size && !byFolder.size) return [];
-    const out: ScopedGcpProject[] = [];
-    for (const { organizationId: _org, ...p } of await options.inventory.listProjects()) {
-      const levels = [byProject.get(p.projectId), ...(p.ancestorFolderIds ?? []).map(f => byFolder.get(f))].filter(
-        (l): l is ProjectAccessLevel => !!l,
+  return resolverFromLister(
+    'cloud-identity-group',
+    async (email, userGroups) => {
+      // Group membership is proven by Cloud Identity only; e-mails supplied by the caller (catalog Group entities) count
+      // only when the adopter declares that source trusted (`trustCallerGroups`).
+      const groups = new Set(
+        options.trustCallerGroups
+          ? userGroups.filter(g => g.includes('@') && !g.includes('/'))
+          : [],
       );
-      if (levels.length) out.push({ ...p, accessLevel: maxAccessLevel(levels)!, accessSource: 'cloud-identity-group' });
-    }
-    return out;
-  });
+      if (options.groups)
+        for (const g of await options.groups.listUserGroups(email))
+          groups.add(g);
+      const byProject = new Map<string, ProjectAccessLevel>();
+      const byFolder = new Map<string, ProjectAccessLevel>();
+      const grant = (
+        map: Map<string, ProjectAccessLevel>,
+        key: string,
+        level: ProjectAccessLevel,
+      ) => {
+        const prev = map.get(key);
+        map.set(key, prev ? maxAccessLevel([prev, level])! : level);
+      };
+      for (const g of groups) {
+        for (const [re, level] of patterns) {
+          const m = re.exec(g);
+          if (m) grant(byProject, m[1], level);
+        }
+      }
+      for (const m of mappings) {
+        if (!groups.has(m.group)) continue;
+        for (const p of m.projects ?? []) grant(byProject, p, m.level);
+        // `123` and `folders/123` name the same folder (as in scopeFolders).
+        for (const f of m.folders ?? [])
+          grant(
+            byFolder,
+            f.startsWith('folders/') ? f : `folders/${f}`,
+            m.level,
+          );
+      }
+      if (!byProject.size && !byFolder.size) return [];
+      const out: ScopedGcpProject[] = [];
+      for (const {
+        organizationId: _org,
+        ...p
+      } of await options.inventory.listProjects()) {
+        const levels = [
+          byProject.get(p.projectId),
+          ...(p.ancestorFolderIds ?? []).map(f =>
+            byFolder.get(f.startsWith('folders/') ? f : `folders/${f}`),
+          ),
+        ].filter((l): l is ProjectAccessLevel => !!l);
+        if (levels.length)
+          out.push({
+            ...p,
+            accessLevel: maxAccessLevel(levels)!,
+            accessSource: 'cloud-identity-group',
+          });
+      }
+      return out;
+    },
+  );
 }

@@ -21,35 +21,55 @@ export interface AuditQuery {
 export interface AuditLog {
   append(entry: AuditEntry): Promise<void>;
   /** Newest first, with the total count of matching rows (for pagination). */
-  list(query?: AuditQuery): Promise<{ items: Required<Pick<AuditEntry, 'id' | 'occurredAt'>>[] & AuditEntry[]; total: number }>;
+  list(
+    query?: AuditQuery,
+  ): Promise<{
+    items: Required<Pick<AuditEntry, 'id' | 'occurredAt'>>[] & AuditEntry[];
+    total: number;
+  }>;
   /** Every matching row, newest first, in pages of 500: for full CSV exports. */
-  iterate(query?: Omit<AuditQuery, 'limit' | 'offset'>): AsyncGenerator<AuditEntry>;
+  iterate(
+    query?: Omit<AuditQuery, 'limit' | 'offset'>,
+  ): AsyncGenerator<AuditEntry>;
 }
 
 const clampLimit = (n?: number) => Math.min(Math.max(n ?? 50, 1), 1000);
 
 /** Creates the audit table if missing (idempotent). */
-export async function ensureAuditLogTable(knex: Knex, table: string): Promise<void> {
+export async function ensureAuditLogTable(
+  knex: Knex,
+  table: string,
+): Promise<void> {
   assertTableName(table, '_audit_log');
   if (await knex.schema.hasTable(table)) return;
-  await knex.schema.createTable(table, t => {
-    t.bigIncrements('id').primary();
-    t.timestamp('occurred_at', { useTz: true }).notNullable().defaultTo(knex.fn.now());
-    t.string('actor', 320).notNullable();
-    t.string('action', 128).notNullable();
-    t.string('target', 512).notNullable();
-    t.text('reason');
-    t.string('ticket_ref', 255);
-    t.boolean('dry_run').notNullable().defaultTo(false);
-    t.jsonb('details_json');
-    t.index(['occurred_at']);
-    t.index(['actor']);
-    t.index(['target']);
-  });
+  try {
+    await knex.schema.createTable(table, t => {
+      t.bigIncrements('id').primary();
+      t.timestamp('occurred_at', { useTz: true })
+        .notNullable()
+        .defaultTo(knex.fn.now());
+      t.string('actor', 320).notNullable();
+      t.string('action', 128).notNullable();
+      t.string('target', 512).notNullable();
+      t.text('reason');
+      t.string('ticket_ref', 255);
+      t.boolean('dry_run').notNullable().defaultTo(false);
+      t.jsonb('details_json');
+      t.index(['occurred_at']);
+      t.index(['actor']);
+      t.index(['target']);
+    });
+  } catch (err) {
+    // Another replica created it between the check and the create (start-up race): fine.
+    if (!(await knex.schema.hasTable(table))) throw err;
+  }
 }
 
 /** Audit log stored in the plugin database table created by `ensureAuditLogTable`. */
-export function createDatabaseAuditLog(options: { knex: Knex; table: string }): AuditLog {
+export function createDatabaseAuditLog(options: {
+  knex: Knex;
+  table: string;
+}): AuditLog {
   const { knex, table } = options;
   assertTableName(table, '_audit_log');
   const where = (q: Knex.QueryBuilder, f: AuditQuery) => {
@@ -69,7 +89,14 @@ export function createDatabaseAuditLog(options: { knex: Knex; table: string }): 
     ...(r.reason ? { reason: r.reason } : {}),
     ...(r.ticket_ref ? { ticketRef: r.ticket_ref } : {}),
     dryRun: !!r.dry_run,
-    ...(r.details_json ? { details: typeof r.details_json === 'string' ? JSON.parse(r.details_json) : r.details_json } : {}),
+    ...(r.details_json
+      ? {
+          details:
+            typeof r.details_json === 'string'
+              ? JSON.parse(r.details_json)
+              : r.details_json,
+        }
+      : {}),
   });
   const log: AuditLog = {
     async append(e) {
@@ -87,7 +114,10 @@ export function createDatabaseAuditLog(options: { knex: Knex; table: string }): 
     async list(query = {}) {
       const [{ count }] = await where(knex(table), query).count({ count: '*' });
       const rows = await where(knex(table), query)
-        .orderBy([{ column: 'occurred_at', order: 'desc' }, { column: 'id', order: 'desc' }])
+        .orderBy([
+          { column: 'occurred_at', order: 'desc' },
+          { column: 'id', order: 'desc' },
+        ])
         .limit(clampLimit(query.limit))
         .offset(Math.max(query.offset ?? 0, 0));
       return { items: rows.map(toEntry) as any, total: Number(count) };
@@ -116,14 +146,24 @@ export function createInMemoryAuditLog(options: { now?: () => Date } = {}) {
   const log: AuditLog & { entries: AuditEntry[] } = {
     entries,
     async append(e) {
-      entries.push({ ...e, id: entries.length + 1, occurredAt: e.occurredAt ?? now() });
+      entries.push({
+        ...e,
+        id: entries.length + 1,
+        occurredAt: e.occurredAt ?? now(),
+      });
     },
     async list(query = {}) {
       const all = entries
         .filter(e => match(e, query))
-        .sort((a, b) => b.occurredAt!.getTime() - a.occurredAt!.getTime() || b.id! - a.id!);
+        .sort(
+          (a, b) =>
+            b.occurredAt!.getTime() - a.occurredAt!.getTime() || b.id! - a.id!,
+        );
       const offset = Math.max(query.offset ?? 0, 0);
-      return { items: all.slice(offset, offset + clampLimit(query.limit)) as any, total: all.length };
+      return {
+        items: all.slice(offset, offset + clampLimit(query.limit)) as any,
+        total: all.length,
+      };
     },
     async *iterate(query = {}) {
       yield* (await log.list({ ...query, limit: 1000, offset: 0 })).items;
