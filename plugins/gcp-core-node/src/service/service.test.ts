@@ -244,13 +244,13 @@ describe('integrations (LOT-003)', () => {
   it('smtp needs an injected transport', async () => {
     expect(() => build({ notifications: { mode: 'smtp', smtp: { from: 'b@example.com' } } })).toThrow(/overrides.smtpTransport/);
     const sent: unknown[] = [];
-    const core = build({ notifications: { mode: 'smtp', smtp: { from: 'b@example.com' } } }, { smtpTransport: { sendMail: async (m: unknown) => sent.push(m) } });
+    const core = build({ shadowMode: false, notifications: { mode: 'smtp', smtp: { from: 'b@example.com' } } }, { smtpTransport: { sendMail: async (m: unknown) => sent.push(m) } });
     expect((await core.notifications.send({ to: ['a@example.com'], subject: 's', text: 't' })).status).toBe('sent');
     expect(sent).toHaveLength(1);
   });
 
   it('backstage-notifications sends once a module attaches the notification service', async () => {
-    const core = build({ notifications: { mode: 'backstage-notifications' } }, {
+    const core = build({ shadowMode: false, notifications: { mode: 'backstage-notifications' } }, {
       catalogUsers: { findUsersByEmail: async () => [{ metadata: { name: 'alice' }, spec: { profile: { email: 'a@example.com' } } }] },
     });
     const msg = { to: ['a@example.com'], subject: 's', text: 't' };

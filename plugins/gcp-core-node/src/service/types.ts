@@ -1,3 +1,4 @@
+import type { AuditLog } from '../helpers/audit';
 import type { GcpAuth } from '../auth/types';
 import type { GcpHttpClient } from '../auth/http';
 import type { CloudAssetClient, CloudIdentityGroupsClient, BigQueryReader, ServiceUsageClient } from '../clients';
@@ -45,5 +46,7 @@ export type GcpCoreOverrides = Partial<
     catalogUsers: CatalogUserSource;
     /** nodemailer-compatible transport for `notifications.mode: smtp` (until #29 is decided). */
     smtpTransport: SmtpTransport;
+    /** Audit log that records every shadow skip and executed write of the providers (`shadowWrite`, SUITE.md §5). */
+    audit: AuditLog;
   }
 >;

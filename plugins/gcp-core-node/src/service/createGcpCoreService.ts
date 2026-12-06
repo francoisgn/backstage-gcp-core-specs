@@ -1,4 +1,5 @@
 import type { LoggerService } from '@backstage/backend-plugin-api';
+import { shadowGitOpsProvider, shadowItsmHook, shadowNotificationProvider } from './shadowProviders';
 import type { Config } from '@backstage/config';
 import { GcpCoreError } from '@belayline/backstage-plugin-gcp-core-common';
 import { createAdcAuth, createSimulatedAuth } from '../auth/adc';
@@ -230,18 +231,9 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
     }
     return notYet(`itsm mode "${mode}"`);
   };
-  // A ticket is an external write: in shadow mode a real hook records nothing (template, gcpCore.shadowMode).
-  const shadowItsm = (hook: GcpItsmHook): GcpItsmHook =>
-    settings.shadowMode && !['log', 'simulated'].includes(hook.id)
-      ? {
-          id: hook.id,
-          async recordEvent(input) {
-            logger.info('ITSM event skipped (shadow mode)', { hook: hook.id, plugin: input.plugin, action: input.action });
-            return { status: 'skipped' };
-          },
-        }
-      : hook;
-  const itsm = o.itsm ?? shadowItsm(itsmFor(settings.itsmMode));
+  // Every provider that writes outside the process, built-in or override, goes through shadowWrite() (SUITE.md §5).
+  const shadowCtx = { shadowMode: settings.shadowMode, logger, audit: o.audit };
+  const itsm = shadowItsmHook(o.itsm ?? itsmFor(settings.itsmMode), shadowCtx);
 
   const gitopsFor = (provider: string) => {
     if (provider === 'simulated') return createSimulatedGitOpsProvider({ shadowMode: settings.shadowMode });
@@ -254,7 +246,7 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
     if (provider === 'github') return createGithubGitOpsProvider({ ...base, apiBaseUrl: config.getOptionalString('gcpCore.gitops.baseUrl') });
     return notYet(`gitops provider "${provider}"`);
   };
-  const gitops = o.gitops ?? gitopsFor(settings.gitopsProvider);
+  const gitops = shadowGitOpsProvider(o.gitops ?? gitopsFor(settings.gitopsProvider), shadowCtx);
 
   const directoryFor = (mode: string): DirectoryProvider => {
     if (mode === 'simulated') return createSimulatedDirectoryProvider();
@@ -314,7 +306,7 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
     }
     return notYet(`notifications mode "${mode}"`);
   };
-  const notifications = o.notifications ?? notificationsFor(settings.notificationsMode);
+  const notifications = shadowNotificationProvider(o.notifications ?? notificationsFor(settings.notificationsMode), shadowCtx);
 
   if (settings.defaulted.length) {
     logger.warn(`gcp-core: simulated or no-op defaults in use for ${settings.defaulted.join(', ')}`);
