@@ -138,8 +138,9 @@ export interface Config {
         clientSecret?: string;
         scope?: string;
         /**
-         * Dotted paths in the response. `active` is compared with `activeValues`, then `inactiveValues` (when set, a
-         * value in neither list is `unknown`); a missing value is `unknown`, never inactive.
+         * Dotted paths in the response. `active` is compared with `activeValues` (default `true`, `active`,
+         * `ACTIVE`, `1`), then `inactiveValues` (default `false`, `inactive`, `INACTIVE`, `0`); a value in neither
+         * list, or a missing value, is `unknown`, never inactive. The account field is `activity`.
          */
         fields?: {
           active?: string;

@@ -26,7 +26,7 @@ describe('jsonPath', () => {
 });
 
 describe('http directory', () => {
-  const fields = { active: 'status', activeValues: ['ACTIVE'], displayName: 'name', attributes: { roleCode: 'job.code' } };
+  const fields = { active: 'status', activeValues: ['ACTIVE'], inactiveValues: ['LEFT'], displayName: 'name', attributes: { roleCode: 'job.code' } };
 
   it('maps a record, follows the manager lookup and treats 404 as unknown', async () => {
     const { fetch, seen } = hr(url => {
@@ -142,6 +142,26 @@ describe('http directory', () => {
     }
   });
 
+  it('with the default lists, a value in neither list is unknown, never inactive (nobody purgeable by a typo)', async () => {
+    const want: Array<[unknown, string]> = [
+      ['Active', 'unknown'],
+      ['LEFT', 'unknown'],
+      ['active', 'active'],
+      ['ACTIVE', 'active'],
+      ['inactive', 'inactive'],
+      ['INACTIVE', 'inactive'],
+      ['false', 'inactive'],
+      [0, 'inactive'],
+      [true, 'active'],
+      [false, 'inactive'],
+    ];
+    for (const [status, activity] of want) {
+      const { fetch } = hr(() => ({ status: 200, json: { status } }));
+      const d = createHttpDirectoryProvider({ url: 'https://hr.example.com/people/{email}', authType: 'bearer', token: 't', fields: { active: 'status' }, fetch });
+      expect([status, await d.getActivity('a@example.com')]).toEqual([status, activity]);
+    }
+  });
+
   it('concurrent callers share one token request', async () => {
     let calls = 0;
     const { fetch } = hr(() => {
@@ -188,5 +208,11 @@ describe('catalog directory', () => {
     expect(await d.getAccount('ALICE@example.com')).toEqual({ email: 'alice@example.com', displayName: 'Alice E.', activity: 'active', attributes: { team: 'payments' } });
     expect(asked[0]).toEqual(['alice@example.com']);
     expect((await d.getAccounts(['bob@example.com'])).size).toBe(0);
+  });
+
+  it('a catalog outage is unknown for getActivity (never inactive) and an error for getAccount', async () => {
+    const d = createCatalogDirectoryProvider({ findUsersByEmail: async () => Promise.reject(new Error('catalog down')) });
+    expect(await d.getActivity('alice@example.com')).toBe('unknown');
+    await expect(d.getAccount('alice@example.com')).rejects.toThrow('catalog down');
   });
 });

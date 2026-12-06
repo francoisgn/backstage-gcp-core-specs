@@ -20,7 +20,10 @@ export interface HttpDirectoryFields {
   active?: string;
   /** Values meaning active when the field is not a boolean (default `true`, `active`, `ACTIVE`, `1`). */
   activeValues?: string[];
-  /** Values meaning inactive. When set, a value in neither list is `unknown`; when absent, any other value is inactive. */
+  /**
+   * Values meaning inactive (default `false`, `inactive`, `INACTIVE`, `0`). A value in neither list is `unknown`, never
+   * inactive: only a value the adopter named can make a person purgeable.
+   */
   inactiveValues?: string[];
   displayName?: string;
   managerEmail?: string;
@@ -108,7 +111,8 @@ export interface HttpDirectoryOptions extends HttpSeams {
 
 /**
  * `http` directory: one GET per person (plus the optional manager lookup), JSON mapped by `fields`. 404 means
- * unknown; other failures raise (never "inactive" by mistake); a missing `active` value is `unknown`. A 401 with OAuth2 refreshes the token once. No record
+ * unknown; other failures raise (never "inactive" by mistake); a missing `active` value, or one in neither
+ * `activeValues` nor `inactiveValues`, is `unknown`. A 401 with OAuth2 refreshes the token once. No record
  * is logged (SUITE.md §5).
  */
 export function createHttpDirectoryProvider(options: HttpDirectoryOptions): DirectoryProvider {
@@ -145,13 +149,13 @@ export function createHttpDirectoryProvider(options: HttpDirectoryOptions): Dire
   };
   const f = options.fields ?? {};
   const activeValues = new Set((f.activeValues ?? ['true', 'active', 'ACTIVE', '1']).map(String));
-  const inactiveValues = f.inactiveValues ? new Set(f.inactiveValues.map(String)) : undefined;
+  const inactiveValues = new Set((f.inactiveValues ?? ['false', 'inactive', 'INACTIVE', '0']).map(String));
   // A missing or structured value is unknown, never inactive: a path typo must not mark everybody as a leaver.
   const activityOf = (v: unknown): DirectoryActivity => {
     if (v === undefined || v === null || typeof v === 'object') return 'unknown';
     if (typeof v === 'boolean') return v ? 'active' : 'inactive';
     if (activeValues.has(String(v))) return 'active';
-    if (!inactiveValues || inactiveValues.has(String(v))) return 'inactive';
+    if (inactiveValues.has(String(v))) return 'inactive';
     return 'unknown';
   };
   const str = (v: unknown) => (v === undefined || v === null || typeof v === 'object' ? undefined : String(v));

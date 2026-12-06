@@ -104,7 +104,13 @@ for group reads.
     `spec.profile.email`; e-mails without a user are counted in `unmatchedRecipients`. With your own service
     factory, call `attachGcpCoreNotificationService(gcpCore, notificationService)` from a module.
   - Directory `http`: a URL template with `{email}`, bearer, header or OAuth2 client-credentials auth, `fields`
-    (dotted paths) and an optional `managerLookup`; `catalog` reads `User` entities.
+    (dotted paths) and an optional `managerLookup`; `catalog` reads `User` entities. The status at `fields.active`
+    is `active` when it is in `activeValues` (default `true`, `active`, `ACTIVE`, `1`), `inactive` when it is in
+    `inactiveValues` (default `false`, `inactive`, `INACTIVE`, `0`), and `unknown` otherwise: only a value you list
+    can make a person purgeable, so list your directory's leaver values (e.g. `terminated`) in `inactiveValues`.
+    Before this version an unlisted value was `inactive` when `inactiveValues` was absent. The account exposes it as
+    `activity` (`active` / `inactive` / `unknown`; the former boolean `active` was replaced by it): gate purges on
+    `isConfirmedInactive`.
 - Frontend: [`templates/frontend-wiring.tsx`](templates/frontend-wiring.tsx) registers the API of the project picker
   (new frontend system, and the legacy system variant).
 
