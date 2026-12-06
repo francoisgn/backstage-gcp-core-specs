@@ -124,10 +124,14 @@ export interface Config {
         /** @visibility secret */
         clientSecret?: string;
         scope?: string;
-        /** Dotted paths in the response; `active` compared with `activeValues` (default: active when absent). */
+        /**
+         * Dotted paths in the response. `active` is compared with `activeValues`, then `inactiveValues` (when set, a
+         * value in neither list is `unknown`); a missing value is `unknown`, never inactive.
+         */
         fields?: {
           active?: string;
           activeValues?: string[];
+          inactiveValues?: string[];
           displayName?: string;
           managerEmail?: string;
           attributes?: { [name: string]: string };

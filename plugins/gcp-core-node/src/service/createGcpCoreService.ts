@@ -293,6 +293,7 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
         fields: fields && {
           active: fields.getOptionalString('active'),
           activeValues: fields.getOptionalStringArray('activeValues'),
+          inactiveValues: fields.getOptionalStringArray('inactiveValues'),
           displayName: fields.getOptionalString('displayName'),
           managerEmail: fields.getOptionalString('managerEmail'),
           attributes: fields.getOptional<Record<string, string>>('attributes'),

@@ -277,7 +277,7 @@ describe('integrations (LOT-003)', () => {
         }),
       ],
     });
-    expect(await seen[0].directory.getAccount('Alice@example.com')).toEqual({ email: 'alice@example.com', displayName: 'Alice', active: true, attributes: {} });
+    expect(await seen[0].directory.getAccount('Alice@example.com')).toEqual({ email: 'alice@example.com', displayName: 'Alice', activity: 'active', attributes: {} });
   });
 });
 

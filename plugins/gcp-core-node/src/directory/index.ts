@@ -1,4 +1,4 @@
-import { DirectoryAccount, normalizeEmail } from '@belayline/backstage-plugin-gcp-core-common';
+import { DirectoryAccount, DirectoryActivity, normalizeEmail } from '@belayline/backstage-plugin-gcp-core-common';
 
 /**
  * The adopter's people directory (HR system, IdP export, catalog), used to know whether a person is still active,
@@ -8,8 +8,13 @@ import { DirectoryAccount, normalizeEmail } from '@belayline/backstage-plugin-gc
  */
 export interface DirectoryProvider {
   readonly id: string;
-  /** The account, or undefined when the directory does not know the e-mail. */
+  /** The account, or undefined when the directory does not know the e-mail; throws on an outage. */
   getAccount(email: string): Promise<DirectoryAccount | undefined>;
+  /**
+   * Never throws: `active` or `inactive` from a successful lookup naming the account, otherwise `unknown` (outage,
+   * unknown e-mail, missing field). Gate purges and reclamation on `isConfirmedInactive`.
+   */
+  getActivity(email: string): Promise<DirectoryActivity>;
   /** Several accounts at once; unknown e-mails are absent from the map. Keys are lowercased e-mails. */
   getAccounts(emails: string[]): Promise<Map<string, DirectoryAccount>>;
 }
@@ -24,6 +29,13 @@ export function directoryFromLookup(
   return {
     id,
     getAccount: get,
+    async getActivity(email) {
+      try {
+        return (await get(email))?.activity ?? 'unknown';
+      } catch {
+        return 'unknown';
+      }
+    },
     async getAccounts(emails) {
       const unique = [...new Set(emails.map(normalizeEmail))];
       const out = new Map<string, DirectoryAccount>();
@@ -43,10 +55,10 @@ export function directoryFromLookup(
 
 /** Deterministic default fixture of the simulated directory. */
 export const DEFAULT_SIMULATED_ACCOUNTS: DirectoryAccount[] = [
-  { email: 'alice@example.com', displayName: 'Alice Example', active: true, managerEmail: 'carol@example.com', attributes: { roleCode: 'DEV', department: 'Engineering' } },
-  { email: 'bob@example.com', displayName: 'Bob Example', active: true, managerEmail: 'carol@example.com', attributes: { roleCode: 'DATA', department: 'Analytics' } },
-  { email: 'carol@example.com', displayName: 'Carol Example', active: true, attributes: { roleCode: 'MGR', department: 'Engineering' } },
-  { email: 'dave@example.com', displayName: 'Dave Example', active: false, managerEmail: 'carol@example.com', attributes: { roleCode: 'DEV', department: 'Engineering' } },
+  { email: 'alice@example.com', displayName: 'Alice Example', activity: 'active', managerEmail: 'carol@example.com', attributes: { roleCode: 'DEV', department: 'Engineering' } },
+  { email: 'bob@example.com', displayName: 'Bob Example', activity: 'active', managerEmail: 'carol@example.com', attributes: { roleCode: 'DATA', department: 'Analytics' } },
+  { email: 'carol@example.com', displayName: 'Carol Example', activity: 'active', attributes: { roleCode: 'MGR', department: 'Engineering' } },
+  { email: 'dave@example.com', displayName: 'Dave Example', activity: 'inactive', managerEmail: 'carol@example.com', attributes: { roleCode: 'DEV', department: 'Engineering' } },
 ];
 
 /** In-memory directory for development and tests. */

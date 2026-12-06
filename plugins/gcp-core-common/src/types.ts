@@ -19,12 +19,19 @@ export interface ScopedGcpProject {
   owners?: string[];
 }
 
+/**
+ * Whether a person is still active. `inactive` comes only from a successful lookup that names the account and says
+ * so; an outage, an unknown account or a missing field is `unknown`. Never reduce it to a boolean: use
+ * `isConfirmedInactive` / `isConfirmedActive`.
+ */
+export type DirectoryActivity = 'active' | 'inactive' | 'unknown';
+
 /** A person of the adopter's directory (HR system, IdP, catalog). Keys are lowercased e-mails. */
 export interface DirectoryAccount {
   email: string;
   displayName?: string;
-  /** False for a leaver or a suspended account. */
-  active: boolean;
+  /** `inactive` for a leaver or a suspended account the directory names; `unknown` when it cannot say. */
+  activity: DirectoryActivity;
   managerEmail?: string;
   /** Free attributes (department, cost centre, role code…); names are configuration, never hard-coded. */
   attributes: Record<string, string>;

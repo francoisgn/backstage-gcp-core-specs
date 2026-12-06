@@ -1,4 +1,4 @@
-import { DirectoryAccount, GcpCoreError, isValidEmail, normalizeEmail } from '@belayline/backstage-plugin-gcp-core-common';
+import { DirectoryAccount, DirectoryActivity, GcpCoreError, isValidEmail, normalizeEmail } from '@belayline/backstage-plugin-gcp-core-common';
 import { createHeaderAuth } from '../auth/headerAuth';
 import { createGcpHttpClient, FetchLike } from '../auth/http';
 import type { HttpSeams } from '../itsm/real';
@@ -20,6 +20,8 @@ export interface HttpDirectoryFields {
   active?: string;
   /** Values meaning active when the field is not a boolean (default `true`, `active`, `ACTIVE`, `1`). */
   activeValues?: string[];
+  /** Values meaning inactive. When set, a value in neither list is `unknown`; when absent, any other value is inactive. */
+  inactiveValues?: string[];
   displayName?: string;
   managerEmail?: string;
   /** Account attribute name → path (e.g. `roleCode: job.code`). */
@@ -80,8 +82,9 @@ export function createClientCredentialsTokenSource(options: ClientCredentials & 
       });
       return inflight;
     },
-    invalidate() {
-      cached = undefined;
+    /** Drops the cached token, only if it is still `token` (a late 401 for an old token keeps a fresh one). */
+    invalidate(token?: string) {
+      if (token === undefined || cached?.token === token) cached = undefined;
     },
   };
 }
@@ -105,7 +108,7 @@ export interface HttpDirectoryOptions extends HttpSeams {
 
 /**
  * `http` directory: one GET per person (plus the optional manager lookup), JSON mapped by `fields`. 404 means
- * unknown; other failures raise (never "inactive" by mistake). A 401 with OAuth2 refreshes the token once. No record
+ * unknown; other failures raise (never "inactive" by mistake); a missing `active` value is `unknown`. A 401 with OAuth2 refreshes the token once. No record
  * is logged (SUITE.md §5).
  */
 export function createHttpDirectoryProvider(options: HttpDirectoryOptions): DirectoryProvider {
@@ -126,13 +129,14 @@ export function createHttpDirectoryProvider(options: HttpDirectoryOptions): Dire
   const http = createGcpHttpClient({ auth: createHeaderAuth(headers), fetch: options.fetch, sleep: options.sleep });
   const get = async (url: string, operation: string): Promise<unknown | undefined> => {
     for (let attempt = 0; ; attempt++) {
+      const used = tokens ? await tokens.getToken() : undefined;
       try {
         return await http.request<unknown>({ url, target: 'directory', operation });
       } catch (err) {
         const e = err as GcpCoreError;
         if (e.code === 'NOT_FOUND') return undefined;
         if (tokens && attempt === 0 && (e.details as { status?: number })?.status === 401) {
-          tokens.invalidate();
+          tokens.invalidate(used);
           continue;
         }
         throw err;
@@ -141,6 +145,15 @@ export function createHttpDirectoryProvider(options: HttpDirectoryOptions): Dire
   };
   const f = options.fields ?? {};
   const activeValues = new Set((f.activeValues ?? ['true', 'active', 'ACTIVE', '1']).map(String));
+  const inactiveValues = f.inactiveValues ? new Set(f.inactiveValues.map(String)) : undefined;
+  // A missing or structured value is unknown, never inactive: a path typo must not mark everybody as a leaver.
+  const activityOf = (v: unknown): DirectoryActivity => {
+    if (v === undefined || v === null || typeof v === 'object') return 'unknown';
+    if (typeof v === 'boolean') return v ? 'active' : 'inactive';
+    if (activeValues.has(String(v))) return 'active';
+    if (!inactiveValues || inactiveValues.has(String(v))) return 'inactive';
+    return 'unknown';
+  };
   const str = (v: unknown) => (v === undefined || v === null || typeof v === 'object' ? undefined : String(v));
 
   return directoryFromLookup('http', async email => {
@@ -154,6 +167,9 @@ export function createHttpDirectoryProvider(options: HttpDirectoryOptions): Dire
         managerEmail = manager === undefined ? undefined : str(jsonPath(manager, options.managerLookup.emailField));
       }
     }
+    if (record === null || typeof record !== 'object' || Array.isArray(record)) {
+      throw new GcpCoreError('UPSTREAM_ERROR', 'directory: the response is not a record');
+    }
     const rawActive = f.active ? jsonPath(record, f.active) : true;
     const attributes: Record<string, string> = {};
     for (const [name, path] of Object.entries(f.attributes ?? {})) {
@@ -162,7 +178,7 @@ export function createHttpDirectoryProvider(options: HttpDirectoryOptions): Dire
     }
     const account: DirectoryAccount = {
       email,
-      active: typeof rawActive === 'boolean' ? rawActive : activeValues.has(String(rawActive)),
+      activity: activityOf(rawActive),
       attributes,
     };
     const displayName = f.displayName ? str(jsonPath(record, f.displayName)) : undefined;
@@ -190,7 +206,7 @@ export function createCatalogDirectoryProvider(source: { findUsersByEmail(emails
     return {
       email: normalizeEmail(raw),
       displayName: u.spec?.profile?.displayName ?? u.metadata.title ?? u.metadata.name,
-      active: true,
+      activity: 'active',
       attributes: { ...(u.metadata.labels ?? {}) },
     };
   };
@@ -208,6 +224,13 @@ export function createCatalogDirectoryProvider(source: { findUsersByEmail(emails
     id: 'catalog',
     async getAccount(email) {
       return (await lookup([email])).get(normalizeEmail(email));
+    },
+    async getActivity(email) {
+      try {
+        return (await lookup([email])).get(normalizeEmail(email))?.activity ?? 'unknown';
+      } catch {
+        return 'unknown';
+      }
     },
     getAccounts: lookup,
   };

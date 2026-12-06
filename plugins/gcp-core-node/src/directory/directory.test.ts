@@ -5,7 +5,9 @@ describe('directory', () => {
     const d = createSimulatedDirectoryProvider();
     expect((await d.getAccount('ALICE@example.com'))?.displayName).toBe('Alice Example');
     expect(await d.getAccount('nobody@example.com')).toBeUndefined();
-    expect((await d.getAccount('dave@example.com'))?.active).toBe(false);
+    expect((await d.getAccount('dave@example.com'))?.activity).toBe('inactive');
+    expect(await d.getActivity('dave@example.com')).toBe('inactive');
+    expect(await d.getActivity('nobody@example.com')).toBe('unknown');
   });
 
   it('getAccounts deduplicates, skips unknown e-mails and bounds concurrency', async () => {
@@ -18,7 +20,7 @@ describe('directory', () => {
         peak = Math.max(peak, inFlight);
         await new Promise(r => setTimeout(r, 1));
         inFlight--;
-        return email.startsWith('x') ? undefined : { email, active: true, attributes: {} };
+        return email.startsWith('x') ? undefined : { email, activity: 'active', attributes: {} };
       },
       2,
     );

@@ -92,6 +92,7 @@ gcpCore:
       fields: # dotted paths in the response
         active: employment.status
         activeValues: [active]
+        inactiveValues: [terminated, suspended] # optional: then any other value is unknown
         displayName: name
         managerEmail: manager.email
         attributes:

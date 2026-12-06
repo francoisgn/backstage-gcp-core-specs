@@ -49,14 +49,14 @@ describe('http directory', () => {
     expect(await d.getAccount('Alice@example.com')).toEqual({
       email: 'alice@example.com',
       displayName: 'Alice',
-      active: true,
+      activity: 'active',
       managerEmail: 'carol@example.com',
       attributes: { roleCode: 'DEV' },
     });
     expect(seen[0].init.headers['x-api-key']).toBe('k');
     const many = await d.getAccounts(['dave@example.com', 'nobody@example.com']);
     expect([...many.keys()]).toEqual(['dave@example.com']);
-    expect(many.get('dave@example.com')!.active).toBe(false);
+    expect(many.get('dave@example.com')!.activity).toBe('inactive');
   });
 
   it('raises on a server error instead of reporting the person unknown or inactive', async () => {
@@ -92,7 +92,7 @@ describe('http directory', () => {
     expect(tokenReq.headers.authorization).toBe(`Basic ${Buffer.from('id%3A1:s%262').toString('base64')}`);
     expect(tokenReq.body).toBe('grant_type=client_credentials&scope=people.read');
     rejectNext = true;
-    expect((await d.getAccount('alice@example.com'))!.active).toBe(true);
+    expect((await d.getAccount('alice@example.com'))!.activity).toBe('active');
     expect(tokenCalls).toBe(2);
   });
 
@@ -115,6 +115,59 @@ describe('http directory', () => {
     expect(await src.getToken()).toBe('t2');
   });
 
+  it('activity is unknown, never inactive, on a missing field, a non-record body, an unknown account or an outage', async () => {
+    const cases: Array<[number, unknown]> = [[200, { name: 'Alice' }], [200, []], [200, 'text'], [200, null], [404, undefined], [500, undefined]];
+    for (const [status, json] of cases) {
+      const { fetch } = hr(() => ({ status, json }));
+      const d = createHttpDirectoryProvider({ url: 'https://hr.example.com/people/{email}', authType: 'bearer', token: 't', fields, fetch, sleep: async () => {} });
+      expect(await d.getActivity('alice@example.com')).toBe('unknown');
+    }
+  });
+
+  it('a body that is not a record is an error for getAccount; a missing active field gives an unknown activity', async () => {
+    const arr = hr(() => ({ status: 200, json: [] }));
+    const d1 = createHttpDirectoryProvider({ url: 'https://hr.example.com/people/{email}', authType: 'bearer', token: 't', fields, fetch: arr.fetch });
+    await expect(d1.getAccount('alice@example.com')).rejects.toMatchObject({ code: 'UPSTREAM_ERROR' });
+    const partial = hr(() => ({ status: 200, json: { name: 'Alice' } }));
+    const d2 = createHttpDirectoryProvider({ url: 'https://hr.example.com/people/{email}', authType: 'bearer', token: 't', fields, fetch: partial.fetch });
+    expect((await d2.getAccount('alice@example.com'))!.activity).toBe('unknown');
+  });
+
+  it('with inactiveValues, a value in neither list is unknown', async () => {
+    const strict = { ...fields, inactiveValues: ['LEFT'] };
+    for (const [status, want] of [['ACTIVE', 'active'], ['LEFT', 'inactive'], ['ON_LEAVE?', 'unknown']] as const) {
+      const { fetch } = hr(() => ({ status: 200, json: { name: 'A', status } }));
+      const d = createHttpDirectoryProvider({ url: 'https://hr.example.com/people/{email}', authType: 'bearer', token: 't', fields: strict, fetch });
+      expect(await d.getActivity('a@example.com')).toBe(want);
+    }
+  });
+
+  it('concurrent callers share one token request', async () => {
+    let calls = 0;
+    const { fetch } = hr(() => {
+      calls++;
+      return { status: 200, json: { access_token: `t${calls}`, expires_in: 3600 } };
+    });
+    const src = createClientCredentialsTokenSource({ tokenUrl: 'https://idp.example.com/t', clientId: 'a', clientSecret: 'b', fetch });
+    expect(await Promise.all([src.getToken(), src.getToken(), src.getToken()])).toEqual(['t1', 't1', 't1']);
+    expect(calls).toBe(1);
+  });
+
+  it('a late 401 for an old token does not drop a fresh one', async () => {
+    let calls = 0;
+    const { fetch } = hr(() => {
+      calls++;
+      return { status: 200, json: { access_token: `t${calls}`, expires_in: 3600 } };
+    });
+    const src = createClientCredentialsTokenSource({ tokenUrl: 'https://idp.example.com/t', clientId: 'a', clientSecret: 'b', fetch });
+    expect(await src.getToken()).toBe('t1');
+    src.invalidate('t1');
+    expect(await src.getToken()).toBe('t2');
+    src.invalidate('t1');
+    expect(await src.getToken()).toBe('t2');
+    expect(calls).toBe(2);
+  });
+
   it('refuses a URL without {email}', () => {
     expect(() => createHttpDirectoryProvider({ url: 'https://hr.example.com/people', authType: 'bearer', token: 't' })).toThrow(/\{email\}/);
   });
@@ -132,7 +185,7 @@ describe('catalog directory', () => {
         ];
       },
     });
-    expect(await d.getAccount('ALICE@example.com')).toEqual({ email: 'alice@example.com', displayName: 'Alice E.', active: true, attributes: { team: 'payments' } });
+    expect(await d.getAccount('ALICE@example.com')).toEqual({ email: 'alice@example.com', displayName: 'Alice E.', activity: 'active', attributes: { team: 'payments' } });
     expect(asked[0]).toEqual(['alice@example.com']);
     expect((await d.getAccounts(['bob@example.com'])).size).toBe(0);
   });
