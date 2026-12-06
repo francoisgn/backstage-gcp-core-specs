@@ -89,7 +89,8 @@ for group reads.
     the provider did: `executed`, `failed` (with `details.error`), `skipped`, `no_change` or `shadow_skip`. An audit
     failure never makes an ITSM hook or a notification throw: the result carries the warning `audit row not stored`.
   - Every configured URL must be `https://` without credentials (`http://localhost` is accepted outside
-    production); redirects are never followed, so configure the final URL.
+    production); redirects are never followed, so configure the final URL. The shared client refuses any other URL
+    at call time too, and `GcpCoreService.http` sends the backend's Google token to `https://*.googleapis.com` only.
   - ITSM `webhook`: a JSON `POST` of the event with a `timestamp`; with `itsm.webhook.secret`, the headers
     `X-Gcp-Core-Timestamp` (Unix seconds) and `X-Gcp-Core-Signature: sha256=<hex HMAC-SHA256 of "<timestamp>.<body>">`.
     The receiver recomputes the signature over the raw body and rejects an old timestamp. In shadow mode no ticket

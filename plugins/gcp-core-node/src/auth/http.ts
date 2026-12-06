@@ -46,6 +46,20 @@ export interface GcpHttpClientOptions {
   retryBaseMs?: number;
   timeoutMs?: number;
   sleep?: (ms: number) => Promise<void>;
+  /**
+   * Hosts allowed to receive the credentials (e.g. Google API hosts only for the ADC token); default: any host. A URL
+   * outside it is refused (CONFIG_INVALID) before any header is computed.
+   */
+  allowedHosts?: (hostname: string) => boolean;
+  /** In production only `https:` URLs are called; outside it `http://localhost` too. Default `NODE_ENV === 'production'`. */
+  production?: boolean;
+}
+
+const LOCALHOST = new Set(['localhost', '127.0.0.1', '[::1]']);
+
+/** Hosts of Google REST APIs (`*.googleapis.com`), the only ones the ADC token of the shared client is sent to. */
+export function isGoogleApiHost(hostname: string): boolean {
+  return hostname === 'googleapis.com' || hostname.endsWith('.googleapis.com');
 }
 
 function isNetworkError(err: unknown): boolean {
@@ -65,8 +79,17 @@ export function createGcpHttpClient(options: GcpHttpClientOptions): GcpHttpClien
   const sleep = options.sleep ?? (ms => new Promise(r => setTimeout(r, ms)));
   const timeoutMs = options.timeoutMs ?? 30_000;
 
+  const production = options.production ?? process.env.NODE_ENV === 'production';
   const once = async <T>(req: GcpRequest): Promise<T> => {
     const url = new URL(req.url);
+    // Credentials never travel in clear nor to an unexpected host (SUITE.md §5 "Links: HTTPS only").
+    const local = url.protocol === 'http:' && LOCALHOST.has(url.hostname) && !production;
+    if ((url.protocol !== 'https:' && !local) || url.username || url.password) {
+      throw new GcpCoreError('CONFIG_INVALID', `${req.target} ${req.operation}: only https URLs are called (http://localhost outside production)`);
+    }
+    if (options.allowedHosts && !options.allowedHosts(url.hostname)) {
+      throw new GcpCoreError('CONFIG_INVALID', `${req.target} ${req.operation}: host not allowed for these credentials`);
+    }
     for (const [k, v] of Object.entries(req.query ?? {})) {
       if (Array.isArray(v)) for (const item of v) url.searchParams.append(k, item);
       else if (v !== undefined) url.searchParams.set(k, String(v));

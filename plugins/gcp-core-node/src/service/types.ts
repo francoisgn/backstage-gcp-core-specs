@@ -18,7 +18,7 @@ import type { GcpCoreSettings } from './config';
 export interface GcpCoreService {
   readonly settings: GcpCoreSettings;
   readonly auth: GcpAuth;
-  /** Authenticated JSON client for Google REST APIs (quota header, retries, telemetry). */
+  /** Authenticated JSON client for Google REST APIs (quota header, retries, telemetry); https `*.googleapis.com` only. */
   readonly http: GcpHttpClient;
   /** Records every outbound call of gcp-core's clients (target, operation, origin, duration, outcome; SUITE §5). */
   readonly telemetry: TelemetryRecorder;

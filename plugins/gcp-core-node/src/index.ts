@@ -8,6 +8,7 @@ export * from './auth/types';
 export { createAdcAuth, createSimulatedAuth, type AdcAuthOptions } from './auth/adc';
 export {
   createGcpHttpClient,
+  isGoogleApiHost,
   type FetchLike,
   type GcpHttpClient,
   type GcpHttpClientOptions,

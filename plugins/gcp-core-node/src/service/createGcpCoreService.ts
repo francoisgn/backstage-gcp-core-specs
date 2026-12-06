@@ -3,7 +3,7 @@ import { LOCAL_MODES, shadowGitOpsProvider, shadowItsmHook, shadowNotificationPr
 import type { Config } from '@backstage/config';
 import { GcpCoreError, PROJECT_ACCESS_LEVELS, ProjectAccessLevel } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import { createAdcAuth, createSimulatedAuth } from '../auth/adc';
-import { createGcpHttpClient, FetchLike } from '../auth/http';
+import { createGcpHttpClient, FetchLike, isGoogleApiHost } from '../auth/http';
 import { createInMemoryTelemetryRecorder } from '../helpers/telemetry';
 import {
   createGoogleBigQueryReader,
@@ -111,7 +111,13 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
   const telemetry = o.telemetry ?? createInMemoryTelemetryRecorder({ maxEvents: 10_000 });
   setInterval(() => void telemetry.purge().catch(() => undefined), 6 * 3600_000).unref();
   const seams = { telemetry, ...(options.fetch ? { fetch: options.fetch } : {}) };
-  const http = createGcpHttpClient({ auth, ...seams });
+  // The ADC token goes to Google API hosts only, over https (GcpCoreService.http is also used by the plugins).
+  const http = createGcpHttpClient({
+    auth,
+    ...seams,
+    allowedHosts: isGoogleApiHost,
+    production: (options.nodeEnv ?? process.env.NODE_ENV) === 'production',
+  });
 
   const clients: GcpCoreService['clients'] = {
     cloudIdentityGroups:

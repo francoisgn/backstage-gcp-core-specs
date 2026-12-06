@@ -385,6 +385,14 @@ describe('call telemetry', () => {
     expect(JSON.stringify(telemetry.events)).not.toContain('u@example.com');
   });
 
+  it('the shared Google client sends the ADC token to Google API hosts only', async () => {
+    const fetch = jest.fn(async () => ({ status: 200, ok: true, text: async () => '{}' }));
+    const core = createGcpCoreService({ config: new ConfigReader({}), logger: mockServices.logger.mock(), overrides: { auth: createSimulatedAuth() }, fetch });
+    await core.http.request({ url: 'https://billingbudgets.googleapis.com/v1/x', target: 't', operation: 'o' });
+    await expect(core.http.request({ url: 'https://hooks.example.com/x', target: 't', operation: 'o' })).rejects.toMatchObject({ code: 'CONFIG_INVALID' });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
   it('purge refuses a retention that is not a number of days', async () => {
     await expect(createInMemoryTelemetryRecorder().purge(Number.NaN)).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
     await expect(createInMemoryTelemetryRecorder().purge(-1)).rejects.toMatchObject({ code: 'INVALID_REQUEST' });

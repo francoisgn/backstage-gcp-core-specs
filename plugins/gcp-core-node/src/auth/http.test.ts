@@ -178,3 +178,30 @@ describe('retries are limited to idempotent calls', () => {
     }
   });
 });
+
+describe('where credentials may be sent', () => {
+  const ok: FetchLike = async () => response(200, '{}');
+
+  it('refuses a non-https URL before any header is computed (http://localhost only outside production)', async () => {
+    const getRequestHeaders = jest.fn(async () => ({ authorization: 'Bearer secret' }));
+    const auth = { mode: 't', getAccessToken: async () => 'secret', getRequestHeaders };
+    const fetch = jest.fn(ok);
+    for (const url of ['http://evil.example.com/x', 'ftp://evil.example.com/x', 'http://localhost:7007/x']) {
+      await expect(createGcpHttpClient({ auth, fetch, production: true }).request({ url, target: 't', operation: 'o' })).rejects.toMatchObject({ code: 'CONFIG_INVALID' });
+    }
+    expect(getRequestHeaders).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+    await createGcpHttpClient({ auth, fetch, production: false }).request({ url: 'http://localhost:7007/x', target: 't', operation: 'o' });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('allowedHosts restricts the hosts that receive the credentials', async () => {
+    const fetch = jest.fn(ok);
+    const c = createGcpHttpClient({ auth: createSimulatedAuth(), fetch, allowedHosts: h => h.endsWith('.googleapis.com') });
+    await c.request({ url: 'https://serviceusage.googleapis.com/v1/x', target: 't', operation: 'o' });
+    await expect(c.request({ url: 'https://evil.example.com/googleapis.com', target: 't', operation: 'o' })).rejects.toMatchObject({ code: 'CONFIG_INVALID' });
+    await expect(c.request({ url: 'https://googleapis.com.evil.example.com/x', target: 't', operation: 'o' })).rejects.toMatchObject({ code: 'CONFIG_INVALID' });
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+});
+
