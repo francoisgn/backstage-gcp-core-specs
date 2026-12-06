@@ -53,12 +53,12 @@ Source: [`docs/diagrams/architecture.json`](docs/diagrams/architecture.json) (Ex
 ## Progress
 
 <!-- harness:begin progress -->
-| Lot | Scope | State | Issue / PR |
+| Lot | State | Done | Issue / PR |
 |---|---|---|---|
-| LOT-001 | Contracts and simulators | 🔵 in progress | — |
-| LOT-002 | Real Google access and project resolution | ⚪ to do | — |
-| LOT-003 | Integrations: ITSM, GitOps, directory, notifications | ⚪ to do | — |
-| LOT-004 | REST, UI kit and adopter kit | ⚪ to do | — |
+| LOT-001 — Contracts and simulators | ⚪ to do | 0/6 | [#1](https://github.com/francoisgn/backstage-gcp-core-specs/issues/1) |
+| LOT-002 — Real Google access and project resolution | ⚪ to do (1 waiting) | 0/7 | [#2](https://github.com/francoisgn/backstage-gcp-core-specs/issues/2) |
+| LOT-003 — Integrations | ⚪ to do | 0/4 | [#3](https://github.com/francoisgn/backstage-gcp-core-specs/issues/3) |
+| LOT-004 — REST, UI kit and adopter kit | 🔴 blocked | 0/3 | [#4](https://github.com/francoisgn/backstage-gcp-core-specs/issues/4) |
 <!-- harness:end progress -->
 
 States: ⚪ to do · 🔵 in progress · 🟠 in review · 🔴 blocked · 🟢 shipped.
