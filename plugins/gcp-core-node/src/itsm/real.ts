@@ -1,5 +1,5 @@
 import { createHmac } from 'node:crypto';
-import { GcpCoreError, ItsmRecordInput, ItsmRecordResult } from '@belayline/backstage-plugin-gcp-core-common';
+import { GcpCoreError, ItsmRecordInput, ItsmRecordResult, safeErrorSummary } from '@belayline/backstage-plugin-gcp-core-common';
 import { createHeaderAuth } from '../auth/headerAuth';
 import { createGcpHttpClient, FetchLike, GcpHttpClient } from '../auth/http';
 import type { GcpItsmHook } from './index';
@@ -80,6 +80,8 @@ export function createJiraItsmHook(
     email?: string;
     token: string;
     labels?: string[];
+    /** Optional workflow transition applied right after creation (`POST /issue/{key}/transitions`). */
+    transitionId?: string;
   } & HttpSeams,
 ): GcpItsmHook {
   const base = trimSlash(options.baseUrl);
@@ -117,7 +119,25 @@ export function createJiraItsmHook(
           target: 'jira',
           operation: 'issue.create',
         });
-        return r.key ? { status: 'recorded', ticketKey: r.key, ticketUrl: `${base}/browse/${r.key}` } : { status: 'recorded' };
+        if (!r.key) return { status: 'recorded' };
+        const result: ItsmRecordResult = { status: 'recorded', ticketKey: r.key, ticketUrl: `${base}/browse/${r.key}` };
+        if (options.transitionId) {
+          // Transition an issue: DC https://developer.atlassian.com/server/jira/platform/rest/v10000/api-group-issue/#api-api-2-issue-issueidorkey-transitions-post
+          // Cloud https://developer.atlassian.com/cloud/jira/platform/rest/v3/api-group-issues/#api-rest-api-3-issue-issueidorkey-transitions-post
+          try {
+            await http.request({
+              method: 'POST',
+              url: `${base}/rest/api/${api}/issue/${encodeURIComponent(r.key)}/transitions`,
+              body: { transition: { id: options.transitionId } },
+              target: 'jira',
+              operation: 'issue.transition',
+              responseType: 'none',
+            });
+          } catch (err) {
+            result.warnings = [`transition not applied (${safeErrorSummary(err).code})`];
+          }
+        }
+        return result;
       }),
   };
 }

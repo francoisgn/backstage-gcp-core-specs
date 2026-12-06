@@ -39,6 +39,18 @@ describe('Jira hooks', () => {
     expect(body.fields.description).toContain('Actor: dev@example.com');
   });
 
+  it('optional transition after creation; a failed transition keeps the ticket and adds a warning', async () => {
+    for (const transitionStatus of [204, 400]) {
+      const { fetch, seen } = fake(url => (url.pathname.endsWith('/transitions') ? { status: transitionStatus } : { status: 201, json: { key: 'CHG-7' } }));
+      const hook = createJiraItsmHook({ flavor: 'dc', baseUrl: 'https://jira.example.com', projectKey: 'CHG', authType: 'bearer', token: 'pat', transitionId: '31', fetch });
+      const r = await hook.recordEvent(input);
+      expect(seen[1].url.pathname).toBe('/rest/api/2/issue/CHG-7/transitions');
+      expect(JSON.parse(seen[1].body!)).toEqual({ transition: { id: '31' } });
+      expect(r).toMatchObject({ status: 'recorded', ticketKey: 'CHG-7' });
+      expect(r.warnings).toEqual(transitionStatus === 204 ? undefined : ['transition not applied (UPSTREAM_ERROR)']);
+    }
+  });
+
   it('Cloud: API 3, basic auth, description in Atlassian Document Format', async () => {
     const { fetch, seen } = fake(() => ({ status: 201, json: { key: 'OPS-1' } }));
     const hook = createJiraItsmHook({ flavor: 'cloud', baseUrl: 'https://jira.example.com', projectKey: 'OPS', authType: 'basic', email: 'bot@example.com', token: 'tok', fetch });

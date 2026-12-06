@@ -57,6 +57,8 @@ export interface ItsmRecordResult {
   ticketUrl?: string;
   status: 'recorded' | 'skipped' | 'failed';
   error?: string;
+  /** Non-fatal problems after the ticket was created (e.g. the optional transition failed). */
+  warnings?: string[];
 }
 
 /** CI/CD status of a GitOps change request. */

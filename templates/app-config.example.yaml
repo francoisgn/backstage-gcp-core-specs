@@ -60,6 +60,7 @@ gcpCore:
       email: ${JIRA_EMAIL}
       token: ${JIRA_API_TOKEN}
       labels: [gcp-change]
+      # transitionId: '31' # optional workflow transition after creation
     gitlab:
       baseUrl: https://gitlab.example.com
       project: <group>/<project>

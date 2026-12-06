@@ -228,6 +228,7 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
         email: authType === 'basic' ? required(`${k}.jira.email`) : undefined,
         token: required(`${k}.jira.token`),
         labels: config.getOptionalStringArray(`${k}.jira.labels`),
+        transitionId: config.getOptionalString(`${k}.jira.transitionId`),
       });
     }
     if (mode === 'gitlab-issue') {

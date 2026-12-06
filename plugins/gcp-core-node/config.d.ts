@@ -82,6 +82,8 @@ export interface Config {
         /** @visibility secret */
         token?: string;
         labels?: string[];
+        /** Optional workflow transition id applied right after creation; a failure leaves the ticket and a warning. */
+        transitionId?: string;
       };
       gitlab?: {
         baseUrl?: string;
