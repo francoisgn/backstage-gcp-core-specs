@@ -55,6 +55,7 @@ export function createClientCredentialsTokenSource(options: ClientCredentials & 
         headers: { authorization: `Basic ${basic}`, 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' },
         body: form.toString(),
         signal: AbortSignal.timeout(options.timeoutMs ?? 15_000),
+        redirect: 'manual',
       });
     } catch {
       throw new GcpCoreError('UPSTREAM_UNAVAILABLE', 'directory token endpoint unreachable');

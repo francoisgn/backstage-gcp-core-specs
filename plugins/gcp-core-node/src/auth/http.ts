@@ -5,7 +5,7 @@ import type { GcpAuth } from './types';
 /** Minimal fetch signature, injectable in tests. */
 export type FetchLike = (
   url: string,
-  init: { method: string; headers: Record<string, string>; body?: string; signal?: AbortSignal },
+  init: { method: string; headers: Record<string, string>; body?: string; signal?: AbortSignal; redirect?: 'manual' | 'error' | 'follow' },
 ) => Promise<{ status: number; ok: boolean; text(): Promise<string>; headers?: { get(name: string): string | null } }>;
 
 /** One Google REST call; `target`, `operation` and `origin` feed the telemetry. */
@@ -74,6 +74,8 @@ export function createGcpHttpClient(options: GcpHttpClientOptions): GcpHttpClien
           headers,
           body: req.body === undefined ? undefined : JSON.stringify(req.body),
           signal: AbortSignal.timeout(timeoutMs),
+          // Never follow a redirect: fetch would resend custom credential headers and the body to another origin.
+          redirect: 'manual',
         });
         text = res.ok ? await res.text() : '';
       } catch (err) {
@@ -100,6 +102,13 @@ export function createGcpHttpClient(options: GcpHttpClientOptions): GcpHttpClien
             operation: req.operation,
           });
         }
+      }
+      if (res.status >= 300 && res.status < 400) {
+        throw new GcpCoreError('UPSTREAM_ERROR', `${req.target} ${req.operation}: redirect refused (HTTP ${res.status})`, {
+          target: req.target,
+          operation: req.operation,
+          status: res.status,
+        });
       }
       const retryable = res.status === 429 || res.status >= 500;
       if (retryable && attempt < maxAttempts) {
