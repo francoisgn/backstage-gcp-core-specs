@@ -1,4 +1,5 @@
 import { GoogleAuth } from 'google-auth-library';
+import { GcpCoreError } from '@belayline/backstage-plugin-gcp-core-common';
 import { CLOUD_PLATFORM_SCOPE, GcpAuth } from './types';
 
 /** ADC settings; `googleAuth` is injectable so tests never touch real credentials. */
@@ -19,7 +20,20 @@ export function createAdcAuth(options: AdcAuthOptions = {}): GcpAuth {
     options.googleAuth ?? new GoogleAuth({ scopes: options.scopes ?? [CLOUD_PLATFORM_SCOPE] });
   const quotaProject = options.quotaProject || undefined;
   const getAccessToken = async () => {
-    const token = await googleAuth.getAccessToken();
+    let token: string | null | undefined;
+    try {
+      token = await googleAuth.getAccessToken();
+    } catch (err) {
+      // The library's message when no ADC source exists: NO_ADC_FOUND, google-auth-library 9.15.1 build/src/auth/googleauth.js:56.
+      if (/could not load the default credentials/i.test(String((err as Error)?.message))) {
+        throw new GcpCoreError(
+          'CONFIG_INVALID',
+          'No Application Default Credentials found: attach a service account or configure workload identity ' +
+            '(https://docs.cloud.google.com/docs/authentication/application-default-credentials)',
+        );
+      }
+      throw new GcpCoreError('UPSTREAM_UNAVAILABLE', 'Could not obtain a Google access token');
+    }
     if (!token) throw new Error('Application Default Credentials returned no access token');
     return token;
   };
@@ -36,6 +50,7 @@ export function createAdcAuth(options: AdcAuthOptions = {}): GcpAuth {
 }
 
 /** Deterministic credentials for simulators and tests: no network, a fixed fake token. */
+/** Credentials of the simulated mode: a fixed fake token, never sent anywhere real. */
 export function createSimulatedAuth(options: { quotaProject?: string } = {}): GcpAuth {
   const quotaProject = options.quotaProject || undefined;
   return {

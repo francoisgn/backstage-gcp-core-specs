@@ -31,3 +31,23 @@ describe('createAdcAuth', () => {
     });
   });
 });
+
+describe('createAdcAuth without credentials', () => {
+  it('maps the library error "Could not load the default credentials" to CONFIG_INVALID', async () => {
+    const auth = createAdcAuth({
+      googleAuth: {
+        getAccessToken: async () => {
+          throw new Error('Could not load the default credentials. Browse to https://cloud.google.com/docs/authentication/getting-started for more information.');
+        },
+      } as any,
+    });
+    await expect(auth.getAccessToken()).rejects.toMatchObject({ code: 'CONFIG_INVALID' });
+  });
+
+  it('maps any other token failure to UPSTREAM_UNAVAILABLE', async () => {
+    const auth = createAdcAuth({
+      googleAuth: { getAccessToken: async () => { throw new Error('metadata server timeout'); } } as any,
+    });
+    await expect(auth.getAccessToken()).rejects.toMatchObject({ code: 'UPSTREAM_UNAVAILABLE' });
+  });
+});

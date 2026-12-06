@@ -12,7 +12,8 @@ export type FetchLike = (
 export interface GcpRequest {
   method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
   url: string;
-  query?: Record<string, string | number | boolean | undefined>;
+  /** An array value repeats the parameter (`assetTypes=a&assetTypes=b`). */
+  query?: Record<string, string | number | boolean | undefined | ReadonlyArray<string>>;
   body?: unknown;
   /** For telemetry: the API (`cloudidentity`, `serviceusage`…) and the operation. */
   target: string;
@@ -37,6 +38,11 @@ export interface GcpHttpClientOptions {
   sleep?: (ms: number) => Promise<void>;
 }
 
+function isNetworkError(err: unknown): boolean {
+  const name = (err as { name?: string } | undefined)?.name;
+  return name === 'TimeoutError' || name === 'AbortError' || err instanceof TypeError;
+}
+
 /**
  * Authenticated JSON client for Google REST APIs: ADC bearer token, quota project header, bounded retries on 429
  * and 5xx (Google's guidance: https://docs.cloud.google.com/storage/docs/retry-strategy), telemetry, and the
@@ -52,21 +58,36 @@ export function createGcpHttpClient(options: GcpHttpClientOptions): GcpHttpClien
   const once = async <T>(req: GcpRequest): Promise<T> => {
     const url = new URL(req.url);
     for (const [k, v] of Object.entries(req.query ?? {})) {
-      if (v !== undefined) url.searchParams.set(k, String(v));
+      if (Array.isArray(v)) for (const item of v) url.searchParams.append(k, item);
+      else if (v !== undefined) url.searchParams.set(k, String(v));
     }
     const headers = await options.auth.getRequestHeaders();
     if (req.body !== undefined) headers['content-type'] = 'application/json';
     for (let attempt = 1; ; attempt++) {
-      const res = await doFetch(url.toString(), {
-        method: req.method ?? 'GET',
-        headers,
-        body: req.body === undefined ? undefined : JSON.stringify(req.body),
-        signal: AbortSignal.timeout(timeoutMs),
-      });
-      if (res.ok) {
-        const text = await res.text();
-        return (text ? JSON.parse(text) : {}) as T;
+      let res: Awaited<ReturnType<FetchLike>>;
+      let text: string;
+      try {
+        res = await doFetch(url.toString(), {
+          method: req.method ?? 'GET',
+          headers,
+          body: req.body === undefined ? undefined : JSON.stringify(req.body),
+          signal: AbortSignal.timeout(timeoutMs),
+        });
+        text = res.ok ? await res.text() : '';
+      } catch (err) {
+        // Timeout (AbortSignal.timeout → TimeoutError), abort, or a network failure (undici: TypeError "fetch failed").
+        if (!isNetworkError(err)) throw err;
+        if (attempt < maxAttempts) {
+          await sleep(base * 2 ** (attempt - 1));
+          continue;
+        }
+        throw new GcpCoreError('UPSTREAM_UNAVAILABLE', `${req.target} ${req.operation}: network error or timeout`, {
+          target: req.target,
+          operation: req.operation,
+          network: true,
+        });
       }
+      if (res.ok) return (text ? JSON.parse(text) : {}) as T;
       const retryable = res.status === 429 || res.status >= 500;
       if (retryable && attempt < maxAttempts) {
         await sleep(base * 2 ** (attempt - 1));

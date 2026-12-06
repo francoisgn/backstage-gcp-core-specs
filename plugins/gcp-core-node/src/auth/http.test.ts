@@ -88,3 +88,45 @@ describe('createGcpHttpClient', () => {
     expect(telemetry.events[0]).toMatchObject({ target: 'cloudasset', operation: 'search', origin: 'UX', outcome: 'ok' });
   });
 });
+
+describe('createGcpHttpClient network failures and query arrays', () => {
+  it('repeats a query parameter given as an array (e.g. Cloud Asset assetTypes)', async () => {
+    const urls: string[] = [];
+    const client = createGcpHttpClient({
+      auth: createSimulatedAuth(),
+      fetch: async url => {
+        urls.push(url);
+        return response(200, '{}');
+      },
+    });
+    await client.request({ url: 'https://x.example.com/s', query: { assetTypes: ['a/A', 'b/B'] }, target: 't', operation: 'o' });
+    expect(urls[0]).toBe('https://x.example.com/s?assetTypes=a%2FA&assetTypes=b%2FB');
+  });
+
+  it('retries a network error or a timeout, then raises UPSTREAM_UNAVAILABLE without the cause text', async () => {
+    let n = 0;
+    const client = createGcpHttpClient({
+      auth: createSimulatedAuth(),
+      fetch: async () => {
+        n++;
+        if (n === 1) throw Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' });
+        throw new TypeError('fetch failed');
+      },
+      sleep: async () => {},
+    });
+    const err = await client.request({ url: 'https://x.example.com/', target: 't', operation: 'o' }).catch(e => e);
+    expect(n).toBe(3);
+    expect(err).toBeInstanceOf(GcpCoreError);
+    expect(err).toMatchObject({ code: 'UPSTREAM_UNAVAILABLE', details: { target: 't', operation: 'o', network: true } });
+  });
+
+  it('does not retry a non-network error thrown by the auth layer', async () => {
+    let n = 0;
+    const client = createGcpHttpClient({
+      auth: { mode: 'x', getAccessToken: async () => '', getRequestHeaders: async () => { n++; throw new GcpCoreError('CONFIG_INVALID', 'no ADC'); } },
+      fetch: async () => response(200),
+    });
+    await expect(client.request({ url: 'https://x.example.com/', target: 't', operation: 'o' })).rejects.toMatchObject({ code: 'CONFIG_INVALID' });
+    expect(n).toBe(1);
+  });
+});
