@@ -2,6 +2,7 @@ import { ConfigReader } from '@backstage/config';
 import { createBackendPlugin, coreServices } from '@backstage/backend-plugin-api';
 import { mockServices, startTestBackend } from '@backstage/backend-test-utils';
 import {
+  attachGcpCoreNotificationService,
   createGcpCoreService,
   gcpCoreServiceFactory,
   gcpCoreServiceRef,
@@ -83,13 +84,13 @@ describe('createGcpCoreService', () => {
     expect(calls).toBe(1);
   });
 
-  it('says clearly that real modes are not shipped yet', () => {
+  it('names the missing key of a selected mode', () => {
     expect(() =>
       createGcpCoreService({
         config: new ConfigReader({ gcpCore: { itsm: { mode: 'jira-cloud' } } }),
         logger: mockServices.logger.mock(),
       }),
-    ).toThrow(/not available in this version/);
+    ).toThrow(/gcpCore.itsm.jira.baseUrl is required/);
   });
 });
 
@@ -206,5 +207,76 @@ describe('real modes (LOT-002)', () => {
   it('without an attached catalog the catalog resolver is UPSTREAM_UNAVAILABLE', async () => {
     const core = build({ accessResolver: { mode: 'backstage-catalog' } });
     await expect(core.projects.listUserProjects('u@example.com', ['group:default/x'])).rejects.toMatchObject({ code: 'UPSTREAM_UNAVAILABLE' });
+  });
+});
+
+describe('boolean keys from environment substitution', () => {
+  it('shadowMode "false" turns it off; a malformed value fails at start instead of defaulting', () => {
+    const read = (v: string) => readGcpCoreSettings(new ConfigReader({ gcpCore: { shadowMode: v } }));
+    expect(read('false').shadowMode).toBe(false);
+    expect(read('true').shadowMode).toBe(true);
+    expect(() => read('${SHADOW_MODE}')).toThrow();
+    expect(() => read('maybe')).toThrow();
+  });
+});
+
+describe('integrations (LOT-003)', () => {
+  const build = (gcpCore: object, overrides = {}) =>
+    createGcpCoreService({ config: new ConfigReader({ gcpCore }), logger: mockServices.logger.mock(), overrides });
+  const itsmInput = { plugin: 'p', action: 'a', actorEmail: 'u@example.com', projectId: 'demo-a', summary: 's', details: {} };
+
+  it('builds every real mode from configuration', () => {
+    const core = build({
+      shadowMode: false,
+      itsm: { mode: 'github-issue', github: { repository: 'o/r', token: 't' } },
+      gitops: { provider: 'gitlab', baseUrl: 'https://gitlab.example.com', token: 't' },
+      directory: { mode: 'http', http: { url: 'https://hr.example.com/p/{email}', authType: 'oauth2-client-credentials', tokenUrl: 'https://idp.example.com/t', clientId: 'a', clientSecret: 'b' } },
+      notifications: { mode: 'backstage-notifications' },
+    });
+    expect([core.itsm.id, core.gitops.id, core.directory.id, core.notifications.id]).toEqual(['github-issue', 'gitlab', 'http', 'backstage-notifications']);
+  });
+
+  it('a real ITSM hook records nothing in shadow mode', async () => {
+    const core = build({ itsm: { mode: 'webhook', webhook: { url: 'https://hooks.example.com/x' } } });
+    expect(await core.itsm.recordEvent(itsmInput)).toEqual({ status: 'skipped' });
+  });
+
+  it('smtp needs an injected transport', async () => {
+    expect(() => build({ notifications: { mode: 'smtp', smtp: { from: 'b@example.com' } } })).toThrow(/overrides.smtpTransport/);
+    const sent: unknown[] = [];
+    const core = build({ notifications: { mode: 'smtp', smtp: { from: 'b@example.com' } } }, { smtpTransport: { sendMail: async (m: unknown) => sent.push(m) } });
+    expect((await core.notifications.send({ to: ['a@example.com'], subject: 's', text: 't' })).status).toBe('sent');
+    expect(sent).toHaveLength(1);
+  });
+
+  it('backstage-notifications sends once a module attaches the notification service', async () => {
+    const core = build({ notifications: { mode: 'backstage-notifications' } }, {
+      catalogUsers: { findUsersByEmail: async () => [{ metadata: { name: 'alice' }, spec: { profile: { email: 'a@example.com' } } }] },
+    });
+    const msg = { to: ['a@example.com'], subject: 's', text: 't' };
+    expect((await core.notifications.send(msg)).status).toBe('failed');
+    const sent: any[] = [];
+    attachGcpCoreNotificationService(core, { send: async o => void sent.push(o) });
+    expect((await core.notifications.send(msg)).status).toBe('sent');
+    expect(sent[0].recipients).toEqual({ type: 'entity', entityRef: ['user:default/alice'] });
+  });
+
+  it('the catalog directory reads users through the attached catalog', async () => {
+    const seen: GcpCoreService[] = [];
+    await startTestBackend({
+      features: [
+        mockServices.rootConfig.factory({ data: { gcpCore: { directory: { mode: 'catalog' } } } }),
+        catalogServiceMock.factory({
+          entities: [{ apiVersion: 'backstage.io/v1alpha1', kind: 'User', metadata: { name: 'alice' }, spec: { profile: { email: 'alice@example.com', displayName: 'Alice' } } }],
+        }),
+        createBackendPlugin({
+          pluginId: 'one',
+          register(env) {
+            env.registerInit({ deps: { gcpCore: gcpCoreServiceRef }, async init({ gcpCore }) { seen.push(gcpCore); } });
+          },
+        }),
+      ],
+    });
+    expect(await seen[0].directory.getAccount('Alice@example.com')).toEqual({ email: 'alice@example.com', displayName: 'Alice', active: true, attributes: {} });
   });
 });

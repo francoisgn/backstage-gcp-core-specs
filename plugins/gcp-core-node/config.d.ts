@@ -81,6 +81,7 @@ export interface Config {
         email?: string;
         /** @visibility secret */
         token?: string;
+        labels?: string[];
       };
       gitlab?: {
         baseUrl?: string;
@@ -98,12 +99,13 @@ export interface Config {
       };
       webhook?: {
         url?: string;
-        /** @visibility secret */
+        /** HMAC-SHA256 key: the request carries `X-Gcp-Core-Timestamp` and `X-Gcp-Core-Signature: sha256=<hex of "<timestamp>.<body>">`. @visibility secret */
         secret?: string;
       };
     };
     gitops?: {
       provider?: 'gitlab' | 'github' | 'simulated';
+      /** GitLab: instance URL (required). GitHub: REST API base URL (default the public API; GHES `https://<host>/api/v3`). */
       baseUrl?: string;
       /** @visibility secret */
       token?: string;
@@ -122,14 +124,31 @@ export interface Config {
         /** @visibility secret */
         clientSecret?: string;
         scope?: string;
+        /** Dotted paths in the response; `active` compared with `activeValues` (default: active when absent). */
+        fields?: {
+          active?: string;
+          activeValues?: string[];
+          displayName?: string;
+          managerEmail?: string;
+          attributes?: { [name: string]: string };
+        };
+        /** Second call when the response carries a manager id rather than an e-mail. */
+        managerLookup?: {
+          idField: string;
+          /** URL template with `{id}`. */
+          url: string;
+          emailField: string;
+        };
       };
     };
     notifications?: {
       mode?: 'smtp' | 'log' | 'backstage-notifications' | 'simulated';
+      /** `smtp` sends through `overrides.smtpTransport` (a nodemailer-compatible transport, decision #29). */
       smtp?: {
         host?: string;
         port?: number;
         secure?: boolean;
+        /** Sender address (required in `smtp` mode). */
         from?: string;
         username?: string;
         /** @visibility secret */

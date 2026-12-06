@@ -71,6 +71,20 @@ for group reads.
 - Backend: [`templates/backend-wiring.ts`](templates/backend-wiring.ts). The service needs no registration; add the
   optional `gcp-core-backend` plugin if a suite plugin uses the shared project picker. Replace a part (internal CMDB
   resolver, in-house ITSM) with `gcpCoreServiceFactory({ overrides })`, never by forking (ADR 0003).
+- Integrations, each chosen by its `mode` (example: [`templates/app-config.example.yaml`](templates/app-config.example.yaml)):
+  - ITSM `webhook`: a JSON `POST` of the event with a `timestamp`; with `itsm.webhook.secret`, the headers
+    `X-Gcp-Core-Timestamp` (Unix seconds) and `X-Gcp-Core-Signature: sha256=<hex HMAC-SHA256 of "<timestamp>.<body>">`.
+    The receiver recomputes the signature over the raw body and rejects an old timestamp. In shadow mode no ticket
+    is created by a real ITSM mode (the call returns `skipped`).
+  - Notifications `smtp`: gcp-core ships no mail library yet (decision #29). Build a nodemailer transport in the
+    backend and pass it as `gcpCoreServiceFactory({ overrides: { smtpTransport } })`; without it the backend refuses
+    to start in `smtp` mode.
+  - Notifications `backstage-notifications`: install the Backstage notifications backend, then a small backend
+    module that depends on `notificationService` and calls
+    `attachGcpCoreNotificationService(gcpCore, notificationService)`. Recipients are matched to catalog users by
+    `spec.profile.email`; until the module runs, a send returns `failed`.
+  - Directory `http`: a URL template with `{email}`, bearer, header or OAuth2 client-credentials auth, `fields`
+    (dotted paths) and an optional `managerLookup`; `catalog` reads `User` entities.
 - Frontend: [`templates/frontend-wiring.tsx`](templates/frontend-wiring.tsx) registers the API of the project picker
   (new frontend system, and the legacy system variant).
 

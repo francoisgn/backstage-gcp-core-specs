@@ -4,9 +4,9 @@ import type { CloudAssetClient, CloudIdentityGroupsClient, BigQueryReader, Servi
 import type { DirectoryProvider } from '../directory';
 import type { GcpGitOpsProvider } from '../gitops';
 import type { GcpItsmHook } from '../itsm';
-import type { NotificationProvider } from '../notify';
+import type { NotificationProvider, SmtpTransport } from '../notify';
 import type { ProjectInventory } from '../inventory';
-import type { CatalogProjectSource, GcpProjectAccessResolver, ScopeGuard } from '../projects';
+import type { CatalogProjectSource, CatalogUserSource, GcpProjectAccessResolver, ScopeGuard } from '../projects';
 import type { GcpCoreSettings } from './config';
 
 /**
@@ -41,5 +41,9 @@ export type GcpCoreOverrides = Partial<
     clients: Partial<GcpCoreService['clients']>;
     /** Source of annotated entities for the `backstage-catalog` resolver (default: the catalog service). */
     catalog: CatalogProjectSource;
+    /** Source of catalog users for the `catalog` directory and Backstage notifications (default: the catalog service). */
+    catalogUsers: CatalogUserSource;
+    /** nodemailer-compatible transport for `notifications.mode: smtp` (until #29 is decided). */
+    smtpTransport: SmtpTransport;
   }
 >;

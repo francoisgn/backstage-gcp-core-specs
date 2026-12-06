@@ -13,13 +13,29 @@ import {
   createSimulatedCloudIdentityGroupsClient,
   createSimulatedServiceUsageClient,
 } from '../clients';
-import { createSimulatedDirectoryProvider } from '../directory';
-import { createSimulatedGitOpsProvider } from '../gitops';
-import { createLogItsmHook, createSimulatedItsmHook, GcpItsmHook } from '../itsm';
-import { createLogNotificationProvider, createSimulatedNotificationProvider, NotificationProvider } from '../notify';
+import { createCatalogDirectoryProvider, createHttpDirectoryProvider, createSimulatedDirectoryProvider, DirectoryProvider } from '../directory';
+import { createGithubGitOpsProvider, createGitlabGitOpsProvider, createSimulatedGitOpsProvider } from '../gitops';
+import {
+  createGithubIssueItsmHook,
+  createGitlabIssueItsmHook,
+  createJiraItsmHook,
+  createLogItsmHook,
+  createSimulatedItsmHook,
+  createWebhookItsmHook,
+  GcpItsmHook,
+} from '../itsm';
+import {
+  BackstageNotificationSink,
+  createBackstageNotificationProvider,
+  createLogNotificationProvider,
+  createSimulatedNotificationProvider,
+  createSmtpNotificationProvider,
+  NotificationProvider,
+} from '../notify';
 import { createResourceManagerInventory, createSimulatedInventory } from '../inventory';
 import {
   CatalogProjectSource,
+  CatalogUserSource,
   createBackstageCatalogResolver,
   createCachedProjectAccessResolver,
   createCloudIdentityGroupResolver,
@@ -47,12 +63,22 @@ export interface CreateGcpCoreServiceOptions {
 const notYet = (what: string): never => {
   throw new GcpCoreError(
     'CONFIG_INVALID',
-    `${what} is not available in this version of gcp-core yet (LOT-003); use "simulated" or provide an override`,
+    `${what} is not available in this version of gcp-core yet ); use "simulated" or provide an override`,
   );
 };
 
 /** Lets the plugin-scoped factory hand its catalog client to the root-context service (see `gcpCoreServiceRef`). */
-export const catalogAttachers = new WeakMap<GcpCoreService, (source: CatalogProjectSource) => void>();
+export const catalogAttachers = new WeakMap<GcpCoreService, (source: CatalogProjectSource & CatalogUserSource) => void>();
+const notificationAttachers = new WeakMap<GcpCoreService, (sink: BackstageNotificationSink) => void>();
+
+/**
+ * Hands Backstage's notification service to gcp-core for `notifications.mode: backstage-notifications`, from a
+ * backend module of the adopter (`deps: { gcpCore: gcpCoreServiceRef, notifications: notificationService }`,
+ * HOW_TO_INTEGRATE.md). The first attached service wins.
+ */
+export function attachGcpCoreNotificationService(core: GcpCoreService, sink: BackstageNotificationSink): void {
+  notificationAttachers.get(core)?.(sink);
+}
 
 const levelKey = (c: Config, key: string) => c.getOptionalString(key) as 'read' | 'configure' | 'admin' | undefined;
 
@@ -98,6 +124,7 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
         }));
   const deferredCatalog = createDeferredCatalogSource();
   const catalogSource = o.catalog ?? deferredCatalog;
+  const userSource: CatalogUserSource = o.catalogUsers ?? deferredCatalog;
   const ar = config.getOptionalConfig('gcpCore.accessResolver');
 
   const resolverFor = (mode: string): GcpProjectAccessResolver => {
@@ -159,23 +186,132 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
     ttlSeconds: settings.accessResolver.cacheTtlSeconds,
   });
 
+  const required = (key: string): string => {
+    const v = config.getOptionalString(key);
+    if (!v) throw new GcpCoreError('CONFIG_INVALID', `${key} is required by the selected mode`);
+    return v;
+  };
+
   const itsmFor = (mode: string): GcpItsmHook => {
     if (mode === 'log') return createLogItsmHook(logger);
     if (mode === 'simulated') return createSimulatedItsmHook();
+    const k = 'gcpCore.itsm';
+    if (mode === 'jira-dc' || mode === 'jira-cloud') {
+      const authType = (config.getOptionalString(`${k}.jira.authType`) ?? (mode === 'jira-cloud' ? 'basic' : 'bearer')) as 'bearer' | 'basic';
+      return createJiraItsmHook({
+        flavor: mode === 'jira-cloud' ? 'cloud' : 'dc',
+        baseUrl: required(`${k}.jira.baseUrl`),
+        projectKey: required(`${k}.jira.projectKey`),
+        issueType: config.getOptionalString(`${k}.jira.issueType`),
+        authType,
+        email: authType === 'basic' ? required(`${k}.jira.email`) : undefined,
+        token: required(`${k}.jira.token`),
+        labels: config.getOptionalStringArray(`${k}.jira.labels`),
+      });
+    }
+    if (mode === 'gitlab-issue') {
+      return createGitlabIssueItsmHook({
+        baseUrl: required(`${k}.gitlab.baseUrl`),
+        project: required(`${k}.gitlab.project`),
+        token: required(`${k}.gitlab.token`),
+        labels: config.getOptionalStringArray(`${k}.gitlab.labels`),
+      });
+    }
+    if (mode === 'github-issue') {
+      return createGithubIssueItsmHook({
+        apiBaseUrl: config.getOptionalString(`${k}.github.apiBaseUrl`),
+        repository: required(`${k}.github.repository`),
+        token: required(`${k}.github.token`),
+        labels: config.getOptionalStringArray(`${k}.github.labels`),
+      });
+    }
+    if (mode === 'webhook') {
+      return createWebhookItsmHook({ url: required(`${k}.webhook.url`), secret: config.getOptionalString(`${k}.webhook.secret`) });
+    }
     return notYet(`itsm mode "${mode}"`);
   };
-  const itsm = o.itsm ?? itsmFor(settings.itsmMode);
-  const gitops =
-    o.gitops ??
-    (settings.gitopsProvider === 'simulated'
-      ? createSimulatedGitOpsProvider({ shadowMode: settings.shadowMode })
-      : notYet(`gitops provider "${settings.gitopsProvider}"`));
-  const directory =
-    o.directory ??
-    (settings.directoryMode === 'simulated' ? createSimulatedDirectoryProvider() : notYet(`directory mode "${settings.directoryMode}"`));
+  // A ticket is an external write: in shadow mode a real hook records nothing (template, gcpCore.shadowMode).
+  const shadowItsm = (hook: GcpItsmHook): GcpItsmHook =>
+    settings.shadowMode && !['log', 'simulated'].includes(hook.id)
+      ? {
+          id: hook.id,
+          async recordEvent(input) {
+            logger.info('ITSM event skipped (shadow mode)', { hook: hook.id, plugin: input.plugin, action: input.action });
+            return { status: 'skipped' };
+          },
+        }
+      : hook;
+  const itsm = o.itsm ?? shadowItsm(itsmFor(settings.itsmMode));
+
+  const gitopsFor = (provider: string) => {
+    if (provider === 'simulated') return createSimulatedGitOpsProvider({ shadowMode: settings.shadowMode });
+    const base = {
+      token: required('gcpCore.gitops.token'),
+      defaultBranch: config.getOptionalString('gcpCore.gitops.defaultBranch'),
+      shadowMode: settings.shadowMode,
+    };
+    if (provider === 'gitlab') return createGitlabGitOpsProvider({ ...base, baseUrl: required('gcpCore.gitops.baseUrl') });
+    if (provider === 'github') return createGithubGitOpsProvider({ ...base, apiBaseUrl: config.getOptionalString('gcpCore.gitops.baseUrl') });
+    return notYet(`gitops provider "${provider}"`);
+  };
+  const gitops = o.gitops ?? gitopsFor(settings.gitopsProvider);
+
+  const directoryFor = (mode: string): DirectoryProvider => {
+    if (mode === 'simulated') return createSimulatedDirectoryProvider();
+    if (mode === 'catalog') return createCatalogDirectoryProvider(userSource);
+    if (mode === 'http') {
+      const h = config.getConfig('gcpCore.directory.http');
+      const authType = (h.getOptionalString('authType') ?? 'bearer') as 'bearer' | 'header' | 'oauth2-client-credentials';
+      const fields = h.getOptionalConfig('fields');
+      const manager = h.getOptionalConfig('managerLookup');
+      return createHttpDirectoryProvider({
+        url: required('gcpCore.directory.http.url'),
+        authType,
+        headerName: h.getOptionalString('headerName'),
+        token: authType === 'oauth2-client-credentials' ? undefined : required('gcpCore.directory.http.token'),
+        clientCredentials:
+          authType === 'oauth2-client-credentials'
+            ? {
+                tokenUrl: required('gcpCore.directory.http.tokenUrl'),
+                clientId: required('gcpCore.directory.http.clientId'),
+                clientSecret: required('gcpCore.directory.http.clientSecret'),
+                scope: h.getOptionalString('scope'),
+              }
+            : undefined,
+        fields: fields && {
+          active: fields.getOptionalString('active'),
+          activeValues: fields.getOptionalStringArray('activeValues'),
+          displayName: fields.getOptionalString('displayName'),
+          managerEmail: fields.getOptionalString('managerEmail'),
+          attributes: fields.getOptional<Record<string, string>>('attributes'),
+        },
+        managerLookup: manager && {
+          idField: manager.getString('idField'),
+          url: manager.getString('url'),
+          emailField: manager.getString('emailField'),
+        },
+      });
+    }
+    return notYet(`directory mode "${mode}"`);
+  };
+  const directory = o.directory ?? directoryFor(settings.directoryMode);
+
+  let notificationSink: BackstageNotificationSink | undefined;
   const notificationsFor = (mode: string): NotificationProvider => {
     if (mode === 'log') return createLogNotificationProvider(logger);
     if (mode === 'simulated') return createSimulatedNotificationProvider();
+    if (mode === 'smtp') {
+      if (!o.smtpTransport) {
+        throw new GcpCoreError(
+          'CONFIG_INVALID',
+          'notifications.mode "smtp" needs a transport: pass overrides.smtpTransport (nodemailer.createTransport), see HOW_TO_INTEGRATE.md (decision #29)',
+        );
+      }
+      return createSmtpNotificationProvider({ transport: o.smtpTransport, from: required('gcpCore.notifications.smtp.from') });
+    }
+    if (mode === 'backstage-notifications') {
+      return createBackstageNotificationProvider({ sink: () => notificationSink, users: userSource });
+    }
     return notYet(`notifications mode "${mode}"`);
   };
   const notifications = o.notifications ?? notificationsFor(settings.notificationsMode);
@@ -194,6 +330,9 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
     inventory: inventory.id,
   });
   const service: GcpCoreService = { settings, auth, http, projects, scope, inventory, itsm, gitops, directory, notifications, clients };
-  if (!o.catalog) catalogAttachers.set(service, source => deferredCatalog.attach(source));
+  catalogAttachers.set(service, source => deferredCatalog.attach(source));
+  notificationAttachers.set(service, sink => {
+    notificationSink ??= sink;
+  });
   return service;
 }

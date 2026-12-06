@@ -38,3 +38,5 @@ export function createSimulatedItsmHook(options: { baseUrl?: string } = {}) {
   };
   return hook;
 }
+
+export { createJiraItsmHook, createGitlabIssueItsmHook, createGithubIssueItsmHook, createWebhookItsmHook } from './real';

@@ -59,6 +59,7 @@ gcpCore:
       authType: bearer # bearer (Data Center personal access token) | basic (Cloud: e-mail + API token)
       email: ${JIRA_EMAIL}
       token: ${JIRA_API_TOKEN}
+      labels: [gcp-change]
     gitlab:
       baseUrl: https://gitlab.example.com
       project: <group>/<project>
@@ -88,9 +89,20 @@ gcpCore:
       clientId: ${DIRECTORY_CLIENT_ID}
       clientSecret: ${DIRECTORY_CLIENT_SECRET}
       scope: directory.read
+      fields: # dotted paths in the response
+        active: employment.status
+        activeValues: [active]
+        displayName: name
+        managerEmail: manager.email
+        attributes:
+          costCenter: org.costCenter
+      # managerLookup: # when the response carries a manager id instead of an e-mail
+      #   idField: manager.id
+      #   url: https://directory.example.com/api/people/by-id/{id}
+      #   emailField: email
   notifications:
     mode: log # smtp | log | backstage-notifications | simulated
-    smtp:
+    smtp: # sent through overrides.smtpTransport (a nodemailer transport the adopter builds), HOW_TO_INTEGRATE.md
       host: smtp.example.com
       port: 587
       secure: false
