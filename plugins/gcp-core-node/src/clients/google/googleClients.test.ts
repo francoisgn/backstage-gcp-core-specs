@@ -49,6 +49,14 @@ describe('Google Cloud Identity groups client', () => {
     );
   });
 
+  it('a refused group search is CONFIG_INVALID with the edition and expandGroups hint', async () => {
+    const { http } = fakeGoogle(() => ({ status: 403 }));
+    const err = await createGoogleCloudIdentityGroupsClient({ http }).listUserGroups('a@example.com').catch(e => e);
+    expect(err.code).toBe('CONFIG_INVALID');
+    expect(err.message).toMatch(/Cloud Identity Premium/);
+    expect(err.message).toMatch(/expandGroups: false/);
+  });
+
   it('refuses an e-mail that would break out of the CEL string', async () => {
     const { http, seen } = fakeGoogle(() => ({ json: {} }));
     const c = createGoogleCloudIdentityGroupsClient({ http });

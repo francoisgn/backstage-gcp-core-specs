@@ -62,7 +62,14 @@ export function createGoogleCloudIdentityGroupsClient(options: { http: GcpHttpCl
           });
           return { items: r.memberships, nextPageToken: r.nextPageToken };
         }),
-      );
+      ).catch(err => {
+        if ((err as GcpCoreError).code !== 'FORBIDDEN') throw err;
+        throw new GcpCoreError(
+          'CONFIG_INVALID',
+          'Cloud Identity refused searchTransitiveGroups: it needs Google Workspace Enterprise or Cloud Identity Premium and read access to group memberships; otherwise set expandGroups: false',
+          { target: TARGET, operation: 'memberships.searchTransitiveGroups' },
+        );
+      });
       return items
         .filter(m => m.preferredMemberKey?.id)
         .map(
@@ -75,6 +82,8 @@ export function createGoogleCloudIdentityGroupsClient(options: { http: GcpHttpCl
     },
 
     // https://docs.cloud.google.com/identity/docs/reference/rest/v1/groups.memberships/searchTransitiveGroups
+    // Google documents this method as available only to Google Workspace Enterprise and Cloud Identity Premium
+    // accounts (same page): a refusal is a configuration problem, said as such.
     async listUserGroups(userEmail) {
       const query = `member_key_id == '${celEmail(userEmail)}' && '${DISCUSSION_FORUM_LABEL}' in labels`;
       const items = await collect(
@@ -87,7 +96,14 @@ export function createGoogleCloudIdentityGroupsClient(options: { http: GcpHttpCl
           });
           return { items: r.memberships, nextPageToken: r.nextPageToken };
         }),
-      );
+      ).catch(err => {
+        if ((err as GcpCoreError).code !== 'FORBIDDEN') throw err;
+        throw new GcpCoreError(
+          'CONFIG_INVALID',
+          'Cloud Identity refused searchTransitiveGroups: it needs Google Workspace Enterprise or Cloud Identity Premium and read access to group memberships; otherwise set expandGroups: false',
+          { target: TARGET, operation: 'memberships.searchTransitiveGroups' },
+        );
+      });
       return [...new Set(items.map(m => m.groupKey?.id).filter((id): id is string => !!id).map(normalizeEmail))].sort();
     },
 
