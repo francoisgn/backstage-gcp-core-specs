@@ -1,4 +1,4 @@
-import { GcpCoreError, GitOpsChangeRequestRef, PipelineState, PipelineStatus } from '@belayline/backstage-plugin-gcp-core-common';
+import { GcpCoreError, safeErrorSummary, GitOpsChangeRequestRef, PipelineState, PipelineStatus } from '@belayline/backstage-plugin-gcp-core-common';
 import { createHeaderAuth } from '../auth/headerAuth';
 import { createGcpHttpClient, GcpHttpClient } from '../auth/http';
 import { githubHeaders, githubRepo, gitlabHeaders, HttpSeams } from '../itsm/real';
@@ -6,6 +6,16 @@ import { planMutations } from './mutations';
 import type { GcpGitOpsProvider, GitOpsChangeRequestInput, GitOpsFileVersion } from './types';
 
 const trimSlash = (u: string) => u.replace(/\/+$/, '');
+
+/** Runs `create`; when it fails, deletes the branch just pushed (best effort) and rethrows the original error. */
+async function withBranchCleanup<T>(deleteBranch: () => Promise<unknown>, create: () => Promise<T>): Promise<T> {
+  try {
+    return await create();
+  } catch (err) {
+    await deleteBranch().catch(() => undefined);
+    throw err;
+  }
+}
 
 /** A repository file path: relative, no `..` or empty segment, no control character. */
 export function repoPath(path: string): string {
@@ -98,8 +108,8 @@ export function createGitlabGitOpsProvider(
       ),
     );
     if (!f) return undefined;
-    const content = f.encoding === 'base64' ? Buffer.from(f.content ?? '', 'base64').toString('utf8') : (f.content ?? '');
-    return { content, commitSha: f.last_commit_id ?? '' };
+    if (f.encoding !== 'base64') throw new GcpCoreError('UPSTREAM_ERROR', `${path}: unexpected file encoding from GitLab`);
+    return { content: Buffer.from(f.content ?? '', 'base64').toString('utf8'), commitSha: f.last_commit_id ?? '' };
   };
 
   const mr = (ref: GitOpsChangeRequestRef) =>
@@ -134,7 +144,9 @@ export function createGitlabGitOpsProvider(
           }),
         },
       });
-      const created = await req<{ iid?: number; web_url?: string }>(`${project(input.repository)}/merge_requests`, 'merge_requests.create', {
+      const created = await withBranchCleanup(
+        () => req(`${project(input.repository)}/repository/branches/${encodeURIComponent(branch)}`, 'branches.delete', { method: 'DELETE', responseType: 'none' }),
+        () => req<{ iid?: number; web_url?: string }>(`${project(input.repository)}/merge_requests`, 'merge_requests.create', {
         method: 'POST',
         body: {
           source_branch: branch,
@@ -144,7 +156,8 @@ export function createGitlabGitOpsProvider(
           remove_source_branch: true,
           ...(input.labels?.length ? { labels: input.labels.join(',') } : {}),
         },
-      });
+        }),
+      );
       return {
         status: 'opened',
         files,
@@ -214,7 +227,10 @@ export function createGithubGitOpsProvider(
       throw new GcpCoreError('INVALID_REQUEST', `${path} is not a file`);
     }
     const file = f as { content?: string; encoding?: string };
-    return file.encoding === 'base64' ? Buffer.from(file.content ?? '', 'base64').toString('utf8') : (file.content ?? '');
+    // Files of 1 to 100 MB come back with `encoding: "none"` and empty content
+    // (https://docs.github.com/en/rest/repos/contents#get-repository-content): never read them as empty.
+    if (file.encoding !== 'base64') throw new GcpCoreError('UPSTREAM_ERROR', `${path}: file too large for the GitHub contents API`);
+    return Buffer.from(file.content ?? '', 'base64').toString('utf8');
   };
 
   const pull = (ref: GitOpsChangeRequestRef) =>
@@ -263,16 +279,28 @@ export function createGithubGitOpsProvider(
         body: { message: input.commitMessage ?? input.title, tree: tree.sha, parents: [baseSha] },
       });
       await req(`${repo}/git/refs`, 'git.refs.create', { method: 'POST', body: { ref: `refs/heads/${branch}`, sha: commit.sha } });
-      const pr = await req<{ number?: number; html_url?: string }>(`${repo}/pulls`, 'pulls.create', {
-        method: 'POST',
-        body: { title: input.title, head: branch, base, body: describe(input) },
-      });
+      const pr = await withBranchCleanup(
+        // https://docs.github.com/en/rest/git/refs#delete-a-reference
+        () => req(`${repo}/git/refs/heads/${branch}`, 'git.refs.delete', { method: 'DELETE', responseType: 'none' }),
+        () =>
+          req<{ number?: number; html_url?: string }>(`${repo}/pulls`, 'pulls.create', {
+            method: 'POST',
+            body: { title: input.title, head: branch, base, body: describe(input) },
+          }),
+      );
+      const warnings: string[] = [];
       if (input.labels?.length) {
-        await req(`${repo}/issues/${pr.number}/labels`, 'issues.labels.add', { method: 'POST', body: { labels: input.labels } });
+        // The pull request exists: a label problem (unknown label, permission) must not hide it from the caller.
+        try {
+          await req(`${repo}/issues/${pr.number}/labels`, 'issues.labels.add', { method: 'POST', body: { labels: input.labels } });
+        } catch (err) {
+          warnings.push(`labels not applied (${safeErrorSummary(err).code})`);
+        }
       }
       return {
         status: 'opened',
         files,
+        ...(warnings.length ? { warnings } : {}),
         changeRequest: { repository: input.repository, id: String(pr.number), url: pr.html_url ?? '', branch },
       };
     },
@@ -284,12 +312,19 @@ export function createGithubGitOpsProvider(
     async getPipelineStatus(ref): Promise<PipelineStatus> {
       const p = await pull(ref);
       if (!p.head?.sha) return { state: 'unknown' };
-      const runs = await req<{ check_runs?: Array<{ status?: string; conclusion?: string | null }> }>(
-        `${repoUrl(ref.repository)}/commits/${p.head.sha}/check-runs`,
-        'checks.list',
-        { query: { per_page: 100 } },
-      );
-      const list = runs.check_runs ?? [];
+      // Every page (`per_page` at most 100, `page` from 1, `total_count`), bounded to 10 pages.
+      const list: Array<{ status?: string; conclusion?: string | null }> = [];
+      for (let page = 1; page <= 10; page++) {
+        const runs = await req<{ total_count?: number; check_runs?: Array<{ status?: string; conclusion?: string | null }> }>(
+          `${repoUrl(ref.repository)}/commits/${p.head.sha}/check-runs`,
+          'checks.list',
+          { query: { per_page: 100, page } },
+        );
+        const batch = runs.check_runs ?? [];
+        list.push(...batch);
+        if (batch.length < 100 || list.length >= (runs.total_count ?? 0)) break;
+        if (page === 10) return { state: 'unknown', url: p.html_url ? `${p.html_url}/checks` : undefined, raw: 'too many check runs' };
+      }
       return { state: githubState(list), url: p.html_url ? `${p.html_url}/checks` : undefined, raw: list.map(r => r.conclusion ?? r.status).join(',') };
     },
   };

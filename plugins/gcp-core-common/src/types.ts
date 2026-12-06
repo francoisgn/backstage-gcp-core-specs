@@ -79,6 +79,8 @@ export interface GitOpsChangeResult {
   changeRequest?: GitOpsChangeRequestRef;
   /** The files as they would be written (always set, also in shadow mode, for previews). */
   files: Array<{ path: string; before?: string; after: string | null }>;
+  /** Non-fatal problems after the change request was opened (e.g. labels not applied). */
+  warnings?: string[];
 }
 
 /** CI pipeline state of a change request, normalised across providers. */

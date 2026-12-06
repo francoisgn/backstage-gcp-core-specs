@@ -99,6 +99,21 @@ describe('GitLab GitOps provider', () => {
     });
     expect(seen.filter(s => s.method !== 'GET')).toHaveLength(0);
   });
+
+  it('deletes the new branch when the merge request cannot be opened', async () => {
+    const { fetch, seen } = host((m, url, b) => (m === 'POST' && url.pathname === `${P}/merge_requests` ? { status: 422, json: {} } : route(m, url, b)));
+    const g = createGitlabGitOpsProvider({ baseUrl: 'https://gitlab.example.com', token: 't', shadowMode: false, defaultBranch: 'main', fetch });
+    await expect(g.openChangeRequest({ ...input, mutations: [replaceFileMutation('env/a.json', '{}\n')] })).rejects.toMatchObject({ code: 'UPSTREAM_ERROR' });
+    expect(seen.find(x => x.method === 'DELETE')?.url.pathname).toBe(`${P}/repository/branches/gcp-core%2Fchange-1`);
+  });
+
+  it('refuses a file the API does not return base64-encoded', async () => {
+    const { fetch } = host((m, url, b) =>
+      url.pathname === `${P}/repository/files/env%2Fa.json` ? { json: { content: 'x', encoding: 'text', last_commit_id: 'c' } } : route(m, url, b),
+    );
+    const g = createGitlabGitOpsProvider({ baseUrl: 'https://gitlab.example.com', token: 't', shadowMode: false, defaultBranch: 'main', fetch });
+    await expect(g.readFile('grp/iac', 'env/a.json')).rejects.toMatchObject({ code: 'UPSTREAM_ERROR' });
+  });
 });
 
 describe('GitHub GitOps provider', () => {
@@ -161,6 +176,52 @@ describe('GitHub GitOps provider', () => {
     const ref = { repository: 'o/iac', id: '4', url: '', branch: 'b' };
     expect(await g.getChangeRequestState(ref)).toBe('closed');
     expect(await g.getPipelineStatus(ref)).toEqual({ state: 'running', url: 'https://git.example.com/o/iac/pull/4/checks', raw: 'success,in_progress' });
+  });
+
+  it('a file over 1 MB (encoding none) is an explicit error, never empty content', async () => {
+    const { fetch } = host((m, url, b) =>
+      url.pathname === `${R}/contents/env/a.json` ? { json: { type: 'file', content: '', encoding: 'none', size: 2_000_000 } } : route(m, url, b),
+    );
+    const g = createGithubGitOpsProvider({ token: 'ghp', shadowMode: false, fetch });
+    await expect(g.readFile('o/iac', 'env/a.json')).rejects.toMatchObject({ code: 'UPSTREAM_ERROR' });
+    await expect(g.openChangeRequest({ ...input, repository: 'o/iac', mutations: [replaceFileMutation('env/a.json', '{}\n')] })).rejects.toMatchObject({
+      code: 'UPSTREAM_ERROR',
+    });
+  });
+
+  it('reads every page of check runs', async () => {
+    const pageOf = (url: URL) => Number(url.searchParams.get('page') ?? '1');
+    const { fetch } = host((m, url, b) => {
+      if (url.pathname === `${R}/commits/h1/check-runs`) {
+        const runs = pageOf(url) === 1 ? Array.from({ length: 100 }, () => ({ status: 'completed', conclusion: 'success' })) : Array.from({ length: 50 }, (_, i) => ({ status: 'completed', conclusion: i === 7 ? 'failure' : 'success' }));
+        return { json: { total_count: 150, check_runs: runs } };
+      }
+      return route(m, url, b);
+    });
+    const g = createGithubGitOpsProvider({ token: 'ghp', shadowMode: false, fetch });
+    expect((await g.getPipelineStatus({ repository: 'o/iac', id: '4', url: '', branch: 'b' })).state).toBe('failed');
+  });
+
+  it('refuses a branch that already exists', async () => {
+    const { fetch, seen } = host((m, url, b) => (url.pathname === `${R}/git/ref/heads/gcp-core/change-1` ? { json: { object: { sha: 'x' } } } : route(m, url, b)));
+    const g = createGithubGitOpsProvider({ token: 'ghp', shadowMode: false, fetch });
+    await expect(g.openChangeRequest({ ...input, repository: 'o/iac', mutations: [replaceFileMutation('env/a.json', '{}\n')] })).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(seen.filter(x => x.method !== 'GET')).toHaveLength(0);
+  });
+
+  it('deletes the new branch when the pull request cannot be opened', async () => {
+    const { fetch, seen } = host((m, url, b) => (m === 'POST' && url.pathname === `${R}/pulls` ? { status: 422, json: {} } : route(m, url, b)));
+    const g = createGithubGitOpsProvider({ token: 'ghp', shadowMode: false, fetch });
+    await expect(g.openChangeRequest({ ...input, repository: 'o/iac', mutations: [replaceFileMutation('env/a.json', '{}\n')] })).rejects.toMatchObject({ code: 'UPSTREAM_ERROR' });
+    expect(seen.find(x => x.method === 'DELETE')?.url.pathname).toBe(`${R}/git/refs/heads/gcp-core/change-1`);
+  });
+
+  it('a label error after the pull request is open is a warning, not a failure', async () => {
+    const { fetch } = host((m, url, b) => (m === 'POST' && url.pathname === `${R}/issues/4/labels` ? { status: 422, json: {} } : route(m, url, b)));
+    const g = createGithubGitOpsProvider({ token: 'ghp', shadowMode: false, fetch });
+    const r = await g.openChangeRequest({ ...input, repository: 'o/iac', mutations: [replaceFileMutation('env/a.json', '{}\n')] });
+    expect(r.status).toBe('opened');
+    expect(r.warnings).toEqual(['labels not applied (UPSTREAM_ERROR)']);
   });
 
   it('shadow mode plans without writing', async () => {
