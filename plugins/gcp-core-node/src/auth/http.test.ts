@@ -151,11 +151,13 @@ describe('retries are limited to idempotent calls', () => {
   };
   const client = (fetch: FetchLike) => createGcpHttpClient({ auth: createSimulatedAuth(), fetch, sleep: async () => undefined });
 
-  it('a POST is sent once on a 503 or a network error', async () => {
-    for (const first of [503, 'net'] as const) {
-      const f = counting([first, 200]);
-      await expect(client(f.fetch).request({ method: 'POST', url: 'https://h.example.com/x', body: {}, target: 't', operation: 'o' })).rejects.toBeInstanceOf(GcpCoreError);
-      expect(f.calls()).toBe(1);
+  it('a POST or a PATCH is sent once on a 503 or a network error', async () => {
+    for (const method of ['POST', 'PATCH'] as const) {
+      for (const first of [503, 'net'] as const) {
+        const f = counting([first, 200]);
+        await expect(client(f.fetch).request({ method, url: 'https://h.example.com/x', body: {}, target: 't', operation: 'o' })).rejects.toBeInstanceOf(GcpCoreError);
+        expect([method, f.calls()]).toEqual([method, 1]);
+      }
     }
   });
 

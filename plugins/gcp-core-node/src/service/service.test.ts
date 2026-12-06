@@ -323,6 +323,7 @@ describe('configured URLs must be HTTPS', () => {
     ['itsm.gitlab.baseUrl', { ...prod, itsm: { mode: 'gitlab-issue', gitlab: { baseUrl: 'http://gitlab.example.com', project: 'g/p', token: 't' } } }],
     ['itsm.github.apiBaseUrl', { ...prod, itsm: { mode: 'github-issue', github: { apiBaseUrl: 'http://ghe.example.com/api/v3', repository: 'o/r', token: 't' } } }],
     ['gitops.baseUrl', { ...prod, itsm: { mode: 'log' }, gitops: { provider: 'gitlab', baseUrl: 'http://gitlab.example.com', token: 't' } }],
+    ['gitops.baseUrl', { ...prod, itsm: { mode: 'log' }, gitops: { provider: 'github', baseUrl: 'http://ghe.example.com/api/v3', token: 't' } }],
     ['directory.http.url', { ...prod, itsm: { mode: 'log' }, directory: { mode: 'http', http: { url: 'http://hr.example.com/{email}', token: 't' } } }],
     ['directory.http.tokenUrl', { ...prod, itsm: { mode: 'log' }, directory: { mode: 'http', http: { url: 'https://hr.example.com/{email}', authType: 'oauth2-client-credentials', tokenUrl: 'http://idp.example.com/t', clientId: 'a', clientSecret: 'b' } } }],
     ['directory.http.managerLookup.url', { ...prod, itsm: { mode: 'log' }, directory: { mode: 'http', http: { url: 'https://hr.example.com/{email}', token: 't', managerLookup: { idField: 'm', url: 'http://hr.example.com/{id}', emailField: 'e' } } } }],

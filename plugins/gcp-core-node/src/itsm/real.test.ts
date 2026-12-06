@@ -129,6 +129,14 @@ describe('ITSM ticket text from user input', () => {
     expectInert(body.body, 10_000);
     expect(body.body).toMatch(/^`{3,}text\n/);
   });
+  it('the fact lines (plugin, action, project, actor, link) are inert too', async () => {
+    const facts = { ...input, plugin: '@org/admins', action: '/merge', projectId: 'closes #9', actorEmail: '@alice', externalUrl: 'fixes #9' };
+    const { fetch, seen } = fake(() => ({ status: 201, json: { iid: 1, web_url: 'https://gitlab.example.com/g/p/-/issues/1' } }));
+    await createGitlabIssueItsmHook({ baseUrl: 'https://gitlab.example.com', project: 'g/p', token: 't', fetch }).recordEvent(facts);
+    const body = JSON.parse(seen[0].body!);
+    expectInert(body.title, 255);
+    expectInert(body.description, 10_000);
+  });
   it('Jira: user text is capped and Data Center wiki mentions are not formed', async () => {
     const { fetch, seen } = fake(() => ({ status: 201, json: { key: 'C-1' } }));
     await createJiraItsmHook({ flavor: 'dc', baseUrl: 'https://jira.example.com', projectKey: 'C', issueType: 'Task', authType: 'bearer', token: 't', fetch }).recordEvent({

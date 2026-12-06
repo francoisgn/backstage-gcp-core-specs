@@ -225,6 +225,33 @@ describe('GitHub GitOps provider', () => {
     expect((await g.getPipelineStatus({ repository: 'o/iac', id: '4', url: '', branch: 'b' })).state).toBe('failed');
   });
 
+  it('stops after 10 pages of check runs and says the state is unknown', async () => {
+    let pages = 0;
+    const { fetch } = host((m, url, b) => {
+      if (url.pathname === `${R}/commits/h1/check-runs`) {
+        pages++;
+        return { json: { total_count: 5000, check_runs: Array.from({ length: 100 }, () => ({ status: 'completed', conclusion: 'success' })) } };
+      }
+      return route(m, url, b);
+    });
+    const g = createGithubGitOpsProvider({ token: 'ghp', shadowMode: false, fetch });
+    expect(await g.getPipelineStatus({ repository: 'o/iac', id: '4', url: '', branch: 'b' })).toEqual({
+      state: 'unknown',
+      url: 'https://git.example.com/o/iac/pull/4/checks',
+      raw: 'too many check runs',
+    });
+    expect(pages).toBe(10);
+  });
+
+  it('the requester line of the PR body is inert too', async () => {
+    const { fetch, seen } = host(route);
+    const g = createGithubGitOpsProvider({ token: 'ghp', shadowMode: false, fetch });
+    await g.openChangeRequest({ ...input, repository: 'o/iac', actorEmail: '@org/admins closes #1', mutations: [replaceFileMutation('env/a.json', '{}\n')] });
+    const body: string = seen.find(s => s.method === 'POST' && s.url.pathname === `${R}/pulls`)!.body.body;
+    const requester = body.split('\n').find(l => l.startsWith('Requested by:'))!;
+    expectInert(requester, 400);
+  });
+
   it('refuses a branch that already exists', async () => {
     const { fetch, seen } = host((m, url, b) => (url.pathname === `${R}/git/ref/heads/gcp-core/change-1` ? { json: { object: { sha: 'x' } } } : route(m, url, b)));
     const g = createGithubGitOpsProvider({ token: 'ghp', shadowMode: false, fetch });
