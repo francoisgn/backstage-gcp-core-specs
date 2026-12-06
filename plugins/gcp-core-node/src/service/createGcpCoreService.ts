@@ -32,6 +32,7 @@ import {
   createLogNotificationProvider,
   createSimulatedNotificationProvider,
   createSmtpNotificationProvider,
+  createSmtpTransportFromConfig,
   NotificationProvider,
 } from '../notify';
 import { createResourceManagerInventory, createSimulatedInventory } from '../inventory';
@@ -341,13 +342,9 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
     if (mode === 'log') return createLogNotificationProvider(logger);
     if (mode === 'simulated') return createSimulatedNotificationProvider();
     if (mode === 'smtp') {
-      if (!o.smtpTransport) {
-        throw new GcpCoreError(
-          'CONFIG_INVALID',
-          'notifications.mode "smtp" needs a transport: pass overrides.smtpTransport (nodemailer.createTransport), see HOW_TO_INTEGRATE.md (decision #29)',
-        );
-      }
-      return createSmtpNotificationProvider({ transport: o.smtpTransport, from: required('gcpCore.notifications.smtp.from') });
+      const from = required('gcpCore.notifications.smtp.from');
+      const transport = o.smtpTransport ?? createSmtpTransportFromConfig(config.getOptionalConfig('gcpCore.notifications.smtp'));
+      return createSmtpNotificationProvider({ transport, from });
     }
     if (mode === 'backstage-notifications') {
       return createBackstageNotificationProvider({ sink: () => notificationSink, users: userSource });

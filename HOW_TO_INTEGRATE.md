@@ -85,13 +85,15 @@ for group reads.
     `X-Gcp-Core-Timestamp` (Unix seconds) and `X-Gcp-Core-Signature: sha256=<hex HMAC-SHA256 of "<timestamp>.<body>">`.
     The receiver recomputes the signature over the raw body and rejects an old timestamp. In shadow mode no ticket
     is created by a real ITSM mode (the call returns `skipped`).
-  - Notifications `smtp`: gcp-core ships no mail library yet (decision #29). Build a nodemailer transport in the
-    backend and pass it as `gcpCoreServiceFactory({ overrides: { smtpTransport } })`; without it the backend refuses
-    to start in `smtp` mode.
-  - Notifications `backstage-notifications`: install the Backstage notifications backend, then a small backend
-    module that depends on `notificationService` and calls
-    `attachGcpCoreNotificationService(gcpCore, notificationService)`. Recipients are matched to catalog users by
-    `spec.profile.email`; until the module runs, a send returns `failed`.
+  - Notifications `smtp`: gcp-core builds a nodemailer transport from `gcpCore.notifications.smtp` (`host`, `port`,
+    `secure`, `username`, `password`, `from`). STARTTLS is required unless `secure: true` (implicit TLS) or
+    `requireTls: false` (a plain internal relay, stated explicitly). A missing `host` or `from` stops the backend at
+    start. To use another transport, pass it as `gcpCoreServiceFactory({ overrides: { smtpTransport } })`.
+  - Notifications `backstage-notifications`: install the Backstage notifications backend; gcp-core's default service
+    factory picks up `notificationService` by itself (no module needed). Notifications are sent with the
+    credentials of the first plugin that injects gcp-core. Recipients are matched to catalog users by
+    `spec.profile.email`; e-mails without a user are counted in `unmatchedRecipients`. With your own service
+    factory, call `attachGcpCoreNotificationService(gcpCore, notificationService)` from a module.
   - Directory `http`: a URL template with `{email}`, bearer, header or OAuth2 client-credentials auth, `fields`
     (dotted paths) and an optional `managerLookup`; `catalog` reads `User` entities.
 - Frontend: [`templates/frontend-wiring.tsx`](templates/frontend-wiring.tsx) registers the API of the project picker

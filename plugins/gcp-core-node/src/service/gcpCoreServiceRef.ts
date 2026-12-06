@@ -1,7 +1,8 @@
 import { coreServices, createServiceFactory, createServiceRef } from '@backstage/backend-plugin-api';
 import { catalogServiceRef } from '@backstage/plugin-catalog-node';
+import { notificationService } from '@backstage/plugin-notifications-node';
 import { createCatalogServiceProjectSource } from '../projects/catalogSource';
-import { catalogAttachers, createGcpCoreService } from './createGcpCoreService';
+import { attachGcpCoreNotificationService, catalogAttachers, createGcpCoreService } from './createGcpCoreService';
 import type { GcpCoreService } from './types';
 
 const pluginDeps = {
@@ -9,11 +10,20 @@ const pluginDeps = {
   rootLogger: coreServices.rootLogger,
   catalog: catalogServiceRef,
   auth: coreServices.auth,
+  notifications: notificationService,
 };
 
-/** Per plugin: hands the first plugin's catalog client to the shared service (for the `backstage-catalog` resolver). */
-function attachCatalog(deps: { catalog: typeof catalogServiceRef.T; auth: typeof coreServices.auth.T }, core: GcpCoreService) {
+/**
+ * Per plugin: hands the first plugin's catalog client (for the `backstage-catalog` resolver and the `catalog`
+ * directory) and Backstage notification service (for `notifications.mode: backstage-notifications`) to the shared
+ * service. Notifications are therefore sent with the credentials of the first plugin that injected gcp-core.
+ */
+function attachPluginServices(
+  deps: { catalog: typeof catalogServiceRef.T; auth: typeof coreServices.auth.T; notifications: typeof notificationService.T },
+  core: GcpCoreService,
+) {
   catalogAttachers.get(core)?.(createCatalogServiceProjectSource(deps));
+  attachGcpCoreNotificationService(core, deps.notifications);
   return core;
 }
 
@@ -38,7 +48,7 @@ export const gcpCoreServiceRef = createServiceRef<GcpCoreService>({
       createRootContext({ config, rootLogger }) {
         return createGcpCoreService({ config, logger: rootLogger.child({ service: 'gcp-core' }) });
       },
-      factory: attachCatalog,
+      factory: attachPluginServices,
     }),
 });
 
@@ -54,6 +64,6 @@ export function gcpCoreServiceFactory(options: Pick<Parameters<typeof createGcpC
         overrides: options.overrides,
       });
     },
-    factory: attachCatalog,
+    factory: attachPluginServices,
   });
 }

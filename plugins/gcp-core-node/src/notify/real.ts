@@ -1,4 +1,6 @@
 import { stringifyEntityRef } from '@backstage/catalog-model';
+import type { Config } from '@backstage/config';
+import { createTransport } from 'nodemailer';
 import { GcpCoreError, isValidEmail, normalizeEmail, NotificationMessage, NotificationResult } from '@belayline/backstage-plugin-gcp-core-common';
 import type { CatalogUser } from '../directory/real';
 import type { NotificationProvider } from './index';
@@ -10,14 +12,38 @@ export interface SmtpTransport {
 
 const withLink = (m: NotificationMessage) => (m.link ? `${m.text}\n\n${m.link}` : m.text);
 
-/**
- * `smtp`: sends through a nodemailer-compatible transport the adopter injects
- * (`overrides.smtpTransport = nodemailer.createTransport({...})`), until the dependency decision (#29). Never throws:
- * a delivery failure is `failed` with a fixed reason (the SMTP server's text may quote addresses).
- */
 /** Trimmed, lowercased, deduplicated, valid e-mails only. */
 const recipients = (list: string[]) => [...new Set(list.map(e => normalizeEmail(e)).filter(e => isValidEmail(e)))];
 
+/**
+ * Builds the nodemailer SMTP transport from `gcpCore.notifications.smtp` (decision #29). Option names from
+ * nodemailer 10 `dist/cjs/smtp-connection/index.d.ts` (`host`, `port`, `secure`, `requireTLS`) and
+ * `smtp-transport/index.d.ts` (`auth: { user, pass }`); https://nodemailer.com/smtp/. STARTTLS is required unless
+ * `secure` (implicit TLS) or `requireTls: false` (a plain internal relay, stated explicitly), so a password never
+ * travels in clear by default.
+ */
+export function createSmtpTransportFromConfig(smtp: Config | undefined): SmtpTransport {
+  const host = smtp?.getOptionalString('host');
+  if (!host) {
+    throw new GcpCoreError('CONFIG_INVALID', 'gcpCore.notifications.smtp.host is required in smtp mode (or pass overrides.smtpTransport)');
+  }
+  const secure = smtp?.getOptionalBoolean('secure') ?? false;
+  const user = smtp?.getOptionalString('username');
+  const pass = smtp?.getOptionalString('password');
+  if (pass && !user) throw new GcpCoreError('CONFIG_INVALID', 'gcpCore.notifications.smtp.password needs gcpCore.notifications.smtp.username');
+  return createTransport({
+    host,
+    port: smtp?.getOptionalNumber('port') ?? (secure ? 465 : 587),
+    secure,
+    ...(secure ? {} : { requireTLS: smtp?.getOptionalBoolean('requireTls') ?? true }),
+    ...(user ? { auth: { user, pass } } : {}),
+  });
+}
+
+/**
+ * `smtp`: sends through nodemailer, built from configuration or injected (`overrides.smtpTransport`). Never throws:
+ * a delivery failure is `failed` with a fixed reason (the SMTP server's text may quote addresses).
+ */
 export function createSmtpNotificationProvider(options: { transport: SmtpTransport; from: string }): NotificationProvider {
   if (!options.from) throw new GcpCoreError('CONFIG_INVALID', 'gcpCore.notifications.smtp.from is required');
   return {
@@ -44,9 +70,8 @@ export function createSmtpNotificationProvider(options: { transport: SmtpTranspo
 }
 
 /**
- * The part of Backstage's `NotificationService` gcp-core uses (`send` with entity recipients,
- * https://backstage.io/docs/notifications/). Declared structurally so `-node` does not depend on the notifications
- * packages until #29 is decided.
+ * The part of Backstage's `NotificationService` (`@backstage/plugin-notifications-node`) gcp-core uses (`send` with
+ * entity recipients, https://backstage.io/docs/notifications/). Kept structural so a test or an adopter can pass a stub.
  */
 export interface BackstageNotificationSink {
   send(options: {
@@ -57,8 +82,8 @@ export interface BackstageNotificationSink {
 
 /**
  * `backstage-notifications`: recipients (e-mails) become user entities through the catalog, then one notification is
- * sent to all of them. The sink is attached at start by an adopter module (`attachGcpCoreNotificationService`);
- * before that, a send is `failed`. E-mails without a catalog user are dropped and counted in `unmatchedRecipients` (never logged).
+ * sent to all of them. The default service factory attaches Backstage's `notificationService`
+ * (an adopter module can still attach its own with `attachGcpCoreNotificationService`); before that, a send is `failed`. E-mails without a catalog user are dropped and counted in `unmatchedRecipients` (never logged).
  */
 export function createBackstageNotificationProvider(options: {
   sink: () => BackstageNotificationSink | undefined;

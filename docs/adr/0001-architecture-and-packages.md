@@ -54,8 +54,10 @@ Every runtime dependency beyond `@backstage/*` is justified here; a new one need
 | `express`, `express-promise-router` | `-backend` | The router mounted on `coreServices.httpRouter` |
 | `@backstage/catalog-client` | `-node` | `CATALOG_FILTER_EXISTS` for the catalog query of the `backstage-catalog` resolver; part of the Backstage release already in the tree (no new third-party code) |
 | `@backstage/plugin-catalog-node` | `-node`, `-backend` | `catalogServiceRef` for the user identity resolver and the `backstage-catalog` access resolver |
+| `nodemailer` | `-node` | The `smtp` notification provider builds its transport from configuration ([nodemailer SMTP transport](https://nodemailer.com/smtp/)); no runtime dependency of its own, MIT-0, types included. Amendment of 2026-12-06, operator decision #29 |
+| `@backstage/plugin-notifications-node` | `-node` | `notificationService`, attached by the default service factory for the `backstage-notifications` provider ([Notifications](https://backstage.io/docs/notifications/)); part of the Backstage release. Amendment of 2026-12-06, operator decision #29 |
 
-Later lots will add, each with its amendment: an SMTP client for the `smtp` notification provider (LOT-003).
+An adopter can still inject its own transport (`overrides.smtpTransport`) or notification provider (`overrides.notifications`).
 
 ## Consequences
 

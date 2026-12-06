@@ -161,13 +161,18 @@ export interface Config {
     notifications?: {
       mode?: 'smtp' | 'log' | 'backstage-notifications' | 'simulated';
       /**
-       * `smtp` sends through `overrides.smtpTransport` (a nodemailer-compatible transport, decision #29). gcp-core reads
-       * only `from`; host, port, secure, username and password are a place for the adopter's own transport code.
+       * `smtp`: gcp-core builds a nodemailer transport from these keys (decision #29), unless `overrides.smtpTransport`
+       * is passed. https://nodemailer.com/smtp/
        */
       smtp?: {
+        /** SMTP server (required in `smtp` mode without an injected transport). */
         host?: string;
+        /** Default 587, or 465 when `secure` is true. */
         port?: number;
+        /** true: implicit TLS; false (default): STARTTLS. */
         secure?: boolean;
+        /** STARTTLS required when `secure` is false (default true); set false only for a plain internal relay. */
+        requireTls?: boolean;
         /** Sender address (required in `smtp` mode). */
         from?: string;
         username?: string;

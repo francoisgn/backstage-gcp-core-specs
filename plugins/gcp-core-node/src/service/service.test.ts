@@ -272,7 +272,7 @@ describe('integrations (LOT-003)', () => {
     expect(await core.itsm.recordEvent(itsmInput)).toEqual({ status: 'skipped' });
   });
 
-  it('smtp needs an injected transport', async () => {
+  it('smtp without a host or an injected transport refuses to start', async () => {
     expect(() => build({ notifications: { mode: 'smtp', smtp: { from: 'b@example.com' } } })).toThrow(/overrides.smtpTransport/);
     const sent: unknown[] = [];
     const core = build({ shadowMode: false, notifications: { mode: 'smtp', smtp: { from: 'b@example.com' } } }, { smtpTransport: { sendMail: async (m: unknown) => sent.push(m) } });

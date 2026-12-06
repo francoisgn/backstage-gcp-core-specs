@@ -107,10 +107,11 @@ gcpCore:
       #   emailField: email
   notifications:
     mode: log # smtp | log | backstage-notifications | simulated
-    smtp: # sent through overrides.smtpTransport (a nodemailer transport the adopter builds), HOW_TO_INTEGRATE.md
-      host: smtp.example.com # host to password: read by your transport code, not by gcp-core
-      port: 587
-      secure: false
+    smtp: # gcp-core builds a nodemailer transport from these keys (or pass overrides.smtpTransport)
+      host: smtp.example.com
+      port: 587 # default 587, or 465 when secure is true
+      secure: false # true: implicit TLS (port 465); false: STARTTLS
+      # requireTls: false # only for a plain internal relay; by default STARTTLS is required when secure is false
       from: backstage@example.com
       username: ${SMTP_USERNAME}
       password: ${SMTP_PASSWORD}
