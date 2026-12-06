@@ -1,5 +1,5 @@
 /** GitOps contracts: see `./types`. */
-export type { FileMutation, GcpGitOpsProvider, GitOpsChangeRequestInput } from './types';
+export type { FileMutation, GcpGitOpsProvider, GitOpsChangeRequestInput, GitOpsFileVersion } from './types';
 export {
   deleteFileMutation,
   jsonFileMutation,

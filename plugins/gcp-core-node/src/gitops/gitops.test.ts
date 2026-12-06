@@ -3,6 +3,7 @@ import {
   deleteFileMutation,
   jsonFileMutation,
   planMutations,
+  replaceFileMutation,
   stableJson,
   tfvarsSetMutation,
 } from './index';
@@ -76,5 +77,28 @@ describe('simulated GitOps provider', () => {
     expect(res.status).toBe('shadow_skip');
     expect(res.files).toHaveLength(1);
     expect(g.requests).toHaveLength(0);
+  });
+});
+
+describe('simulated GitOps file versions', () => {
+  it('gives each file the SHA of the last commit that changed it', async () => {
+    const g = createSimulatedGitOpsProvider({ files: { 'org/iac': { 'a.json': '{}', 'b.json': '[]' } } });
+    const a0 = await g.readFileVersion('org/iac', 'a.json');
+    expect(a0).toEqual({ content: '{}', commitSha: expect.stringMatching(/^[0-9a-f]{40}$/) });
+    expect((await g.readFileVersion('org/iac', 'b.json'))!.commitSha).toBe(a0!.commitSha);
+    const r = await g.openChangeRequest({
+      repository: 'org/iac',
+      branch: 'b1',
+      title: 't',
+      description: 'd',
+      mutations: [replaceFileMutation('a.json', '{"x":1}')],
+      actorEmail: 'a@example.com',
+    });
+    g.merge(r.changeRequest!);
+    const a1 = await g.readFileVersion('org/iac', 'a.json');
+    expect(a1!.content).toBe('{"x":1}');
+    expect(a1!.commitSha).not.toBe(a0!.commitSha);
+    expect((await g.readFileVersion('org/iac', 'b.json'))!.commitSha).toBe(a0!.commitSha);
+    expect(await g.readFileVersion('org/iac', 'missing')).toBeUndefined();
   });
 });

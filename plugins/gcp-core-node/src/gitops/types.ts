@@ -31,6 +31,13 @@ export interface GitOpsChangeRequestInput {
   actorEmail: string;
 }
 
+/** A file read with its version. */
+export interface GitOpsFileVersion {
+  content: string;
+  /** Full SHA of the last commit that changed the file. */
+  commitSha: string;
+}
+
 /**
  * GitOps engine shared by plugins that change IaC instead of clicking (spec §3.3): branch, commit, MR/PR, pipeline
  * status. Implementations go through the shadow-write boundary: in shadow mode they read and plan, never write.
@@ -39,6 +46,12 @@ export interface GcpGitOpsProvider {
   readonly id: string;
   /** File content at `ref` (default branch when omitted), undefined when absent. */
   readFile(repository: string, path: string, ref?: string): Promise<string | undefined>;
+  /**
+   * File content plus the SHA of the last commit that changed it at `ref` (a stable version for caches and catalogs),
+   * undefined when absent. GitLab: `last_commit_id` of the Repository files API; GitHub: the first commit of
+   * `GET /repos/{owner}/{repo}/commits?path=…&sha=…`.
+   */
+  readFileVersion(repository: string, path: string, ref?: string): Promise<GitOpsFileVersion | undefined>;
   openChangeRequest(input: GitOpsChangeRequestInput): Promise<GitOpsChangeResult>;
   getChangeRequestState(ref: GitOpsChangeRequestRef): Promise<'open' | 'merged' | 'closed'>;
   getPipelineStatus(ref: GitOpsChangeRequestRef): Promise<PipelineStatus>;
