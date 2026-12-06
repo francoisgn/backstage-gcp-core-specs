@@ -1,3 +1,4 @@
+import { expectInert, HOSTILE } from '../helpers/inertText.testUtils';
 import { createHmac } from 'node:crypto';
 import type { ItsmRecordInput } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import type { FetchLike } from '../auth/http';
@@ -107,6 +108,37 @@ describe('GitLab and GitHub issue hooks', () => {
 
   it('refuses a malformed repository at construction', () => {
     expect(() => createGithubIssueItsmHook({ repository: 'o/r/../x', token: 't' })).toThrow(/owner\/repo/);
+  });
+});
+
+describe('ITSM ticket text from user input', () => {
+  const hostile = { ...input, summary: '/close @org/admins fixes #3', details: { reason: HOSTILE } };
+  it('GitLab issue: title and description cannot run quick actions or mention', async () => {
+    const { fetch, seen } = fake(() => ({ status: 201, json: { iid: 1, web_url: 'https://gitlab.example.com/g/p/-/issues/1' } }));
+    await createGitlabIssueItsmHook({ baseUrl: 'https://gitlab.example.com', project: 'g/p', token: 't', fetch }).recordEvent(hostile);
+    const body = JSON.parse(seen[0].body!);
+    expectInert(body.title, 255);
+    expectInert(body.description, 10_000);
+    expect(body.description).toMatch(/^`{3,}text\n/);
+  });
+  it('GitHub issue: title and body cannot mention or close', async () => {
+    const { fetch, seen } = fake(() => ({ status: 201, json: { number: 1, html_url: 'https://git.example.com/o/r/issues/1' } }));
+    await createGithubIssueItsmHook({ repository: 'o/r', token: 't', fetch }).recordEvent(hostile);
+    const body = JSON.parse(seen[0].body!);
+    expectInert(body.title, 255);
+    expectInert(body.body, 10_000);
+    expect(body.body).toMatch(/^`{3,}text\n/);
+  });
+  it('Jira: user text is capped and Data Center wiki mentions are not formed', async () => {
+    const { fetch, seen } = fake(() => ({ status: 201, json: { key: 'C-1' } }));
+    await createJiraItsmHook({ flavor: 'dc', baseUrl: 'https://jira.example.com', projectKey: 'C', issueType: 'Task', authType: 'bearer', token: 't', fetch }).recordEvent({
+      ...hostile,
+      details: { reason: `[~admin] ${HOSTILE}` },
+    });
+    const f = JSON.parse(seen[0].body!).fields;
+    expect(f.description.length).toBeLessThanOrEqual(10_000);
+    expect(f.description).not.toContain('[~admin]');
+    expect(f.summary.length).toBeLessThanOrEqual(255);
   });
 });
 

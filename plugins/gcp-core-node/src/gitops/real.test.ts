@@ -1,6 +1,7 @@
 import type { FetchLike } from '../auth/http';
 import { deleteFileMutation, jsonFileMutation, replaceFileMutation } from './mutations';
 import { createGithubGitOpsProvider, createGitlabGitOpsProvider } from './real';
+import { expectInert, HOSTILE } from '../helpers/inertText.testUtils';
 
 type Route = (method: string, url: URL, body: any) => { status?: number; json?: unknown } | undefined;
 function host(route: Route) {
@@ -80,6 +81,17 @@ describe('GitLab GitOps provider', () => {
     expect((await live.openChangeRequest({ ...input, mutations: [replaceFileMutation('env/old.txt', 'x')] })).status).toBe('no_change');
     expect(seen.every(s => s.method === 'GET')).toBe(true);
     await expect(live.openChangeRequest({ ...input, mutations: [replaceFileMutation('env/new.txt', 'n')] })).rejects.toMatchObject({ code: 'CONFLICT' });
+  });
+
+  it('user text in the MR title, description and commit message cannot act on GitLab', async () => {
+    const { fetch, seen } = host(route);
+    const g = createGitlabGitOpsProvider({ baseUrl: 'https://gitlab.example.com', token: 't', shadowMode: false, fetch });
+    await g.openChangeRequest({ ...input, title: '/merge @org/admins closes #1', description: HOSTILE, mutations: [replaceFileMutation('env/new.txt', 'n')] });
+    const mr = seen.find(s => s.url.pathname.endsWith('/merge_requests') && s.method === 'POST')!.body;
+    expectInert(mr.title, 255);
+    expectInert(mr.description, 10_000);
+    expect(mr.description).toContain('Requested by: dev@example.com');
+    expectInert(seen.find(s => s.url.pathname.endsWith('/repository/commits'))!.body.commit_message, 10_000);
   });
 
   it('maps MR state and the head pipeline', async () => {
@@ -168,6 +180,17 @@ describe('GitHub GitOps provider', () => {
     expect(post('/git/refs')).toEqual({ ref: 'refs/heads/gcp-core/change-1', sha: 'commit1' });
     expect(post('/pulls')).toMatchObject({ head: 'gcp-core/change-1', base: 'trunk', title: 'Allow bigquery' });
     expect(post('/issues/4/labels')).toEqual({ labels: ['gcp', 'allowlist'] });
+  });
+
+  it('user text in the PR title, body and commit message cannot mention or close on GitHub', async () => {
+    const { fetch, seen } = host(route);
+    const g = createGithubGitOpsProvider({ token: 'ghp', shadowMode: false, fetch });
+    await g.openChangeRequest({ ...input, repository: 'o/iac', title: '/merge @org/admins closes #1', description: HOSTILE, mutations: [replaceFileMutation('env/a.json', '{}\n')] });
+    const post = (p: string) => seen.find(s => s.method === 'POST' && s.url.pathname === `${R}${p}`)!.body;
+    expectInert(post('/pulls').title, 255);
+    expectInert(post('/pulls').body, 10_000);
+    expect(post('/pulls').body).toMatch(/^`{3,}text\n/);
+    expectInert(post('/git/commits').message, 10_000);
   });
 
   it('maps a closed unmerged PR and aggregates check runs', async () => {

@@ -2,6 +2,7 @@ import { GcpCoreError, safeErrorSummary, GitOpsChangeRequestRef, PipelineState, 
 import { createHeaderAuth } from '../auth/headerAuth';
 import { createGcpHttpClient, GcpHttpClient } from '../auth/http';
 import { githubHeaders, githubRepo, gitlabHeaders, HttpSeams } from '../itsm/real';
+import { inertBlock, inertLine, inertText } from '../helpers/inertText';
 import { planMutations } from './mutations';
 import type { GcpGitOpsProvider, GitOpsChangeRequestInput, GitOpsFileVersion } from './types';
 
@@ -34,8 +35,18 @@ export function branchName(name: string): string {
   return name;
 }
 
+/** MR/PR body: the user's description inert (helpers/inertText), then the requester. */
 function describe(input: GitOpsChangeRequestInput): string {
-  return `${input.description}\n\nRequested by: ${input.actorEmail}`;
+  return `${inertBlock(input.description, 8000)}\n\nRequested by: ${inertLine(input.actorEmail, 320)}`;
+}
+
+/** MR/PR title and commit message: user text, inert. */
+function titleOf(input: GitOpsChangeRequestInput): string {
+  return inertLine(input.title, 255);
+}
+
+function commitMessage(input: GitOpsChangeRequestInput): string {
+  return inertText(input.commitMessage ?? input.title, 4000);
 }
 
 const notFound = (err: unknown) => (err as GcpCoreError)?.code === 'NOT_FOUND';
@@ -137,7 +148,7 @@ export function createGitlabGitOpsProvider(
         body: {
           branch,
           start_branch: base,
-          commit_message: input.commitMessage ?? input.title,
+          commit_message: commitMessage(input),
           actions: files.map(f => {
             if (f.after === null) return { action: 'delete', file_path: f.path };
             return { action: f.before === undefined ? 'create' : 'update', file_path: f.path, content: f.after };
@@ -151,7 +162,7 @@ export function createGitlabGitOpsProvider(
         body: {
           source_branch: branch,
           target_branch: base,
-          title: input.title,
+          title: titleOf(input),
           description: describe(input),
           remove_source_branch: true,
           ...(input.labels?.length ? { labels: input.labels.join(',') } : {}),
@@ -276,7 +287,7 @@ export function createGithubGitOpsProvider(
       });
       const commit = await req<{ sha?: string }>(`${repo}/git/commits`, 'git.commits.create', {
         method: 'POST',
-        body: { message: input.commitMessage ?? input.title, tree: tree.sha, parents: [baseSha] },
+        body: { message: commitMessage(input), tree: tree.sha, parents: [baseSha] },
       });
       await req(`${repo}/git/refs`, 'git.refs.create', { method: 'POST', body: { ref: `refs/heads/${branch}`, sha: commit.sha } });
       const pr = await withBranchCleanup(
@@ -285,7 +296,7 @@ export function createGithubGitOpsProvider(
         () =>
           req<{ number?: number; html_url?: string }>(`${repo}/pulls`, 'pulls.create', {
             method: 'POST',
-            body: { title: input.title, head: branch, base, body: describe(input) },
+            body: { title: titleOf(input), head: branch, base, body: describe(input) },
           }),
       );
       const warnings: string[] = [];

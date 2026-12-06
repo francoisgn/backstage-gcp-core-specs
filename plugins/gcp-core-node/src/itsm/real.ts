@@ -2,6 +2,7 @@ import { createHmac } from 'node:crypto';
 import { GcpCoreError, ItsmRecordInput, ItsmRecordResult, safeErrorSummary } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import { createHeaderAuth } from '../auth/headerAuth';
 import { createGcpHttpClient, FetchLike, GcpHttpClient } from '../auth/http';
+import { inertBlock, inertLine, inertText } from '../helpers/inertText';
 import type { GcpItsmHook } from './index';
 import type { TelemetryRecorder } from '../helpers/telemetry';
 
@@ -33,21 +34,37 @@ export const githubHeaders = (token: string) => ({
 /** GitLab REST authentication with a personal, project or group access token (https://docs.gitlab.com/api/rest/authentication/). */
 export const gitlabHeaders = (token: string) => ({ 'private-token': token });
 
-/** Ticket title shared by every hook: plugin, project and summary. */
+/** Ticket title shared by every hook: plugin, project and summary (user text, inert: helpers/inertText). */
 function title(input: ItsmRecordInput) {
-  return `[${input.plugin}] ${input.projectId}: ${input.summary}`.slice(0, 250);
+  return inertLine(`[${input.plugin}] ${input.projectId}: ${input.summary}`, 250);
 }
 
-/** Plain-text body: summary, who, what (details as `key: value` lines), link. */
-function descriptionLines(input: ItsmRecordInput): string[] {
-  const lines = [input.summary, '', `Plugin: ${input.plugin}`, `Action: ${input.action}`, `Project: ${input.projectId}`, `Actor: ${input.actorEmail}`];
+/** The user-supplied part of a ticket: summary and details (`key: value` lines). */
+function userText(input: ItsmRecordInput): string {
+  const lines = [input.summary];
   const details = Object.entries(input.details ?? {});
   if (details.length) {
     lines.push('', 'Details:');
     for (const [k, v] of details) lines.push(`${k}: ${typeof v === 'string' ? v : JSON.stringify(v)}`);
   }
-  if (input.externalUrl) lines.push('', `Change: ${input.externalUrl}`);
+  return lines.join('\n');
+}
+
+/** What the plugin states about the event: plugin, action, project, actor, link. */
+function facts(input: ItsmRecordInput): string[] {
+  const lines = [`Plugin: ${input.plugin}`, `Action: ${input.action}`, `Project: ${input.projectId}`, `Actor: ${input.actorEmail}`].map(l => inertLine(l, 400));
+  if (input.externalUrl) lines.push('', `Change: ${inertLine(input.externalUrl, 2000)}`);
   return lines;
+}
+
+/** Plain-text body (Jira): user text inert, then the facts. */
+function descriptionLines(input: ItsmRecordInput): string[] {
+  return [...inertText(userText(input), 8000).split('\n'), '', ...facts(input)];
+}
+
+/** Markdown body (GitLab, GitHub issues): user text fenced and inert, then the facts. */
+function markdownDescription(input: ItsmRecordInput): string {
+  return [inertBlock(userText(input), 8000), '', ...facts(input)].join('\n');
 }
 
 /** Runs a create call; any error becomes `failed` with the suite code and HTTP status only (no response body). */
@@ -160,7 +177,7 @@ export function createGitlabIssueItsmHook(
           url: `${base}/api/v4/projects/${encodeURIComponent(options.project)}/issues`,
           body: {
             title: title(input),
-            description: descriptionLines(input).join('\n'),
+            description: markdownDescription(input),
             ...(options.labels?.length ? { labels: options.labels.join(',') } : {}),
           },
           target: 'gitlab',
@@ -185,7 +202,7 @@ export function createGithubIssueItsmHook(
         const r = await http.request<{ number?: number; html_url?: string }>({
           method: 'POST',
           url: `${base}/repos/${repo}/issues`,
-          body: { title: title(input), body: descriptionLines(input).join('\n'), ...(options.labels?.length ? { labels: options.labels } : {}) },
+          body: { title: title(input), body: markdownDescription(input), ...(options.labels?.length ? { labels: options.labels } : {}) },
           target: 'github',
           operation: 'issues.create',
         });
