@@ -209,7 +209,7 @@ describe('where credentials may be sent', () => {
     const auth = { mode: 't', getAccessToken: async () => 'secret', getRequestHeaders };
     const fetch = jest.fn(ok);
     for (const production of [false, true]) {
-      for (const url of ['http://evil.example.com/x', 'http://localhost.evil.example.com/x', 'https://u:p@x.googleapis.com/x', 'https://u@x.googleapis.com/x', 'https://:p@x.googleapis.com/x']) {
+      for (const url of ['http://evil.example.com/x', 'http://localhost.evil.example.com/x', 'https://u:p@serviceusage.googleapis.com/x', 'https://u@serviceusage.googleapis.com/x', 'https://:p@serviceusage.googleapis.com/x']) {
         await expect(createGcpHttpClient({ auth, fetch, production }).request({ url, target: 't', operation: 'o' })).rejects.toMatchObject({ code: 'CONFIG_INVALID' });
       }
     }

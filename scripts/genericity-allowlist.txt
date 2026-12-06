@@ -51,3 +51,4 @@ url-host  *  confluence.atlassian.com  # Atlassian official documentation (Jira 
 url-host  *  nodemailer.com  # nodemailer official documentation (transport interface used by smtp mode)
 url-host  docs/suite/brand/_build/fonts/OFL-Roboto.txt  github.com/googlefonts  # upstream of the Roboto font, required by its OFL 1.1 licence text
 url-host  docs/suite/brand/_build/fonts/OFL-Roboto.txt  scripts.sil.org  # SIL Open Font License URL, part of the verbatim licence text
+url-host  plugins/gcp-core-node/src/service/service.test.ts  evilgoogleapis.com  # look-alike host the shared Google client must refuse (credential host restriction test)
