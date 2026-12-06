@@ -1,4 +1,6 @@
 import {
+  GcpCoreError,
+  isProjectAccessLevel,
   meetsAccessLevel,
   normalizeEmail,
   ProjectAccessLevel,
@@ -21,14 +23,19 @@ export function resolverFromLister(
   listAll: (userEmail: string, userGroups: string[]) => Promise<ScopedGcpProject[]>,
   extra: Pick<GcpProjectAccessResolver, 'invalidate'> = {},
 ): GcpProjectAccessResolver {
-  const list = async (email: string, groups: string[], minLevel: ProjectAccessLevel = 'read') =>
-    (await listAll(normalizeEmail(email), groups.map(normalizeGroup))).filter(p =>
+  const list = async (email: string, groups: string[], minLevel: ProjectAccessLevel = 'read') => {
+    if (!isProjectAccessLevel(minLevel)) throw new GcpCoreError('INVALID_REQUEST', `unknown access level "${String(minLevel)}"`);
+    return (await listAll(normalizeEmail(email), groups.map(normalizeGroup))).filter(p =>
       meetsAccessLevel(p.accessLevel, minLevel),
     );
+  };
   return {
     id,
     listUserProjects: list,
     async checkProjectAccess(email, groups, projectId, requiredLevel) {
+      if (!isProjectAccessLevel(requiredLevel)) {
+        throw new GcpCoreError('INVALID_REQUEST', `checkProjectAccess needs a level (read, configure or admin), got "${String(requiredLevel)}"`);
+      }
       return (await list(email, groups, requiredLevel)).some(p => p.projectId === projectId);
     },
     ...extra,

@@ -24,3 +24,10 @@ describe('project access levels', () => {
     expect(maxAccessLevel([])).toBeUndefined();
   });
 });
+
+describe('unknown access levels fail closed', () => {
+  it('throws instead of comparing an unknown level', () => {
+    expect(() => meetsAccessLevel('read', 'Admin' as any)).toThrow(/unknown access level/);
+    expect(() => compareAccessLevels('owner' as any, 'read')).toThrow(/unknown access level/);
+  });
+});

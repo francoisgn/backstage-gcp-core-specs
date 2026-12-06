@@ -1,3 +1,5 @@
+import { GcpCoreError } from './errors';
+
 /** Access levels a user can hold on a GCP project, from the weakest to the strongest (spec §3.1). */
 export const PROJECT_ACCESS_LEVELS = ['read', 'configure', 'admin'] as const;
 
@@ -6,6 +8,10 @@ export type ProjectAccessLevel = (typeof PROJECT_ACCESS_LEVELS)[number];
 
 /** Negative when `a` is weaker than `b`, zero when equal, positive when stronger. */
 export function compareAccessLevels(a: ProjectAccessLevel, b: ProjectAccessLevel): number {
+  // Fail closed: an unknown level is a caller error, never "weaker than read" (indexOf -1 would grant).
+  for (const level of [a, b]) {
+    if (!isProjectAccessLevel(level)) throw new GcpCoreError('INVALID_REQUEST', `unknown access level "${String(level)}"`);
+  }
   return PROJECT_ACCESS_LEVELS.indexOf(a) - PROJECT_ACCESS_LEVELS.indexOf(b);
 }
 

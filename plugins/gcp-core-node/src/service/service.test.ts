@@ -99,6 +99,16 @@ describe('createGcpCoreService', () => {
     expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('unsigned'));
   });
 
+  it.each([
+    ['catalog.othersLevel', { mode: 'backstage-catalog', catalog: { othersLevel: 'admin' } }],
+    ['catalog.ownerLevel', { mode: 'backstage-catalog', catalog: { ownerLevel: 'owner' } }],
+    ['groupPattern.mappings[0].level', { mode: 'cloud-identity-group', groupPattern: { mappings: [{ group: 'g@example.com', level: 'Admin', projects: ['p'] }] } }],
+  ])('refuses an unknown access level in %s at start', (key, accessResolver) => {
+    expect(() => createGcpCoreService({ config: new ConfigReader({ gcpCore: { accessResolver } }), logger: mockServices.logger.mock() })).toThrow(
+      new RegExp(key.replace(/[.[\]]/g, '\\$&')),
+    );
+  });
+
   it('names the missing key of a selected mode', () => {
     expect(() =>
       createGcpCoreService({

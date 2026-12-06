@@ -114,15 +114,16 @@ export function createResourceManagerInventory(options: {
 
   return {
     id: 'resource-manager',
-    listProjects() {
-      if (cached && cached.expires > now()) return cached.value;
+    // Copies: the cached list is shared by every plugin of the backend.
+    async listProjects() {
+      if (cached && cached.expires > now()) return structuredClone(await cached.value);
       const value = load();
       const entry = { expires: now() + ttl, value };
       cached = entry;
       value.catch(() => {
         if (cached === entry) cached = undefined;
       });
-      return value;
+      return structuredClone(await value);
     },
   };
 }

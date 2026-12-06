@@ -1,7 +1,7 @@
 import type { LoggerService } from '@backstage/backend-plugin-api';
 import { shadowGitOpsProvider, shadowItsmHook, shadowNotificationProvider } from './shadowProviders';
 import type { Config } from '@backstage/config';
-import { GcpCoreError } from '@belayline/backstage-plugin-gcp-core-common';
+import { GcpCoreError, PROJECT_ACCESS_LEVELS, ProjectAccessLevel } from '@belayline/backstage-plugin-gcp-core-common';
 import { createAdcAuth, createSimulatedAuth } from '../auth/adc';
 import { createGcpHttpClient } from '../auth/http';
 import {
@@ -81,7 +81,14 @@ export function attachGcpCoreNotificationService(core: GcpCoreService, sink: Bac
   notificationAttachers.get(core)?.(sink);
 }
 
-const levelKey = (c: Config, key: string) => c.getOptionalString(key) as 'read' | 'configure' | 'admin' | undefined;
+/** An access level read from configuration: absent = undefined, unknown = CONFIG_INVALID at start (fail closed). */
+const levelKey = (c: Config | undefined, key: string, path: string, allowed: readonly string[] = PROJECT_ACCESS_LEVELS) => {
+  const v = c?.getOptionalString(key);
+  if (v !== undefined && !allowed.includes(v)) {
+    throw new GcpCoreError('CONFIG_INVALID', `gcpCore.accessResolver.${path} must be one of ${allowed.join(', ')}`);
+  }
+  return v;
+};
 
 /** Builds the service from `gcpCore` configuration (the default factory of `gcpCoreServiceRef` calls this). */
 export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpCoreService {
@@ -160,9 +167,9 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
         // `enabled: false` switches the naming patterns off; explicit mappings still apply.
         configurePattern: gp?.getOptionalBoolean('enabled') === false ? undefined : gp?.getOptionalString('configurePattern'),
         readPattern: gp?.getOptionalBoolean('enabled') === false ? undefined : gp?.getOptionalString('readPattern'),
-        mappings: (gp?.getOptionalConfigArray('mappings') ?? []).map(m => ({
+        mappings: (gp?.getOptionalConfigArray('mappings') ?? []).map((m, i) => ({
           group: m.getString('group'),
-          level: levelKey(m, 'level') ?? 'read',
+          level: (levelKey(m, 'level', `groupPattern.mappings[${i}].level`) ?? 'read') as ProjectAccessLevel,
           projects: m.getOptionalStringArray('projects'),
           folders: m.getOptionalStringArray('folders'),
         })),
@@ -173,8 +180,8 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
         catalog: catalogSource,
         inventory,
         annotation: ar?.getOptionalString('catalog.annotation'),
-        ownerLevel: levelKey(ar!, 'catalog.ownerLevel'),
-        othersLevel: ar?.getOptionalString('catalog.othersLevel') as 'none' | 'read' | undefined,
+        ownerLevel: levelKey(ar, 'catalog.ownerLevel', 'catalog.ownerLevel') as ProjectAccessLevel | undefined,
+        othersLevel: levelKey(ar, 'catalog.othersLevel', 'catalog.othersLevel', ['none', 'read']) as 'none' | 'read' | undefined,
       });
     }
     return notYet(`accessResolver mode "${mode}"`);

@@ -78,6 +78,17 @@ describe('Resource Manager inventory', () => {
     await expect(inv2.listProjects()).resolves.toEqual([]);
   });
 
+  it('hands out copies of the cached list', async () => {
+    const { http } = rm({ n: 0 });
+    const inv = createResourceManagerInventory({ http, ttlSeconds: 60 });
+    const first = await inv.listProjects();
+    first[0].labels!.env = 'changed';
+    first.pop();
+    const again = await inv.listProjects();
+    expect(again).toHaveLength(2);
+    expect(again[0].labels!.env).toBe('prod');
+  });
+
   it('stops at a folder it cannot see and survives a parent cycle', async () => {
     const { http } = fakeGoogle(({ url }) => {
       if (url.pathname.endsWith('projects:search')) return { json: { projects: [{ name: 'projects/PROJECT_NUMBER_1', parent: 'folders/1', projectId: 'p-one' }] } };

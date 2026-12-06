@@ -30,7 +30,8 @@ export function createCachedProjectAccessResolver(
       if (ttlMs <= 0) return inner.listUserProjects(email, groups, 'read');
       const key = `${email}\u0000${[...groups].sort().join('\u0000')}`;
       const hit = cache.get(key);
-      if (hit && hit.expires > now()) return hit.value;
+      // Answers are shared by every plugin of the backend: hand out copies, never the cached objects.
+      if (hit && hit.expires > now()) return structuredClone(await hit.value);
       const value = inner.listUserProjects(email, groups, 'read');
       cache.delete(key);
       cache.set(key, { email, expires: now() + ttlMs, value });
@@ -39,7 +40,7 @@ export function createCachedProjectAccessResolver(
       value.catch(() => {
         if (cache.get(key)?.value === value) cache.delete(key);
       });
-      return value;
+      return structuredClone(await value);
     },
     {
       invalidate(userEmail) {

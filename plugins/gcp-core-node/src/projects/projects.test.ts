@@ -85,6 +85,30 @@ describe('cached resolver', () => {
     expect(inner.calls).toBe(2);
   });
 
+  it('keys the cache by e-mail and group set: another group set is another answer', async () => {
+    const inner = resolverFromLister('g', async (_e, groups) => (groups.includes('g1') ? [p('x', 'configure', 's')] : []));
+    const c = createCachedProjectAccessResolver(inner);
+    expect(await c.listUserProjects('u@example.com', ['g1'])).toHaveLength(1);
+    expect(await c.listUserProjects('u@example.com', [])).toHaveLength(0);
+    expect(await c.listUserProjects('u@example.com', ['g2'])).toHaveLength(0);
+  });
+
+  it('hands out copies: a caller changing an answer does not change the next one', async () => {
+    const c = createCachedProjectAccessResolver(resolverFromLister('x', async () => [p('x', 'read', 's', { labels: { a: '1' } })]));
+    const first = await c.listUserProjects('u@example.com', []);
+    first[0].accessLevel = 'admin';
+    first[0].labels.a = 'changed';
+    expect(await c.checkProjectAccess('u@example.com', [], 'x', 'admin')).toBe(false);
+    expect((await c.listUserProjects('u@example.com', []))[0].labels).toEqual({ a: '1' });
+  });
+
+  it('refuses an unknown or missing required level', async () => {
+    const c = createCachedProjectAccessResolver(resolverFromLister('x', async () => [p('x', 'read', 's')]));
+    await expect(c.checkProjectAccess('u@example.com', [], 'x', 'ADMIN' as any)).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
+    await expect(c.checkProjectAccess('u@example.com', [], 'x', undefined as any)).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
+    await expect(c.listUserProjects('u@example.com', [], 'owner' as any)).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
+  });
+
   it('invalidates one user or everyone', async () => {
     const inner = counting();
     const c = createCachedProjectAccessResolver(inner);
