@@ -12,7 +12,29 @@ export function expectInert(text: string, maxLength: number) {
   expect(text).not.toMatch(/[\u202A-\u202E\u2066-\u2069\u200E\u200F\u061C]/);
   // No Jira wiki macro opening (`{html}`, `{noformat}`, `{code}`…).
   expect(text).not.toMatch(/\{[a-z]/i);
+  // No issue reference without a sigil either: the closing pattern is configurable by the forge's administrator, so
+  // the reference itself must not form (URL, `GL-12`, `[issue:12]`, tracker key `PROJ-123`).
+  expect(text).not.toMatch(GITLAB_DEFAULT_CLOSING);
+  expect(text).not.toMatch(ISSUE_REFERENCE);
+  expect(text).not.toMatch(/\uFEFF/);
+  expect(text).not.toMatch(/(^|[^\w])@\//);
 }
+
+/**
+ * Issue references GitLab and GitHub recognise without a `#` or `!` sigil: full issue and work-item URLs, `GL-12`,
+ * `[issue:12]`, `[issue:group/project/12]`, external tracker keys and `GH-12`.
+ */
+export const ISSUE_REFERENCE = /:\/\/\S*\/(issues|work_items|pull)\/\d|\bGL-\d|\[issue:[\w./-]*\d|\b[A-Z][A-Z0-9_]+-\d/;
+
+/**
+ * Transcription, for tests, of GitLab's default closing pattern (keyword, optional colon, spaces, then references,
+ * the last alternative being an external tracker key `[A-Z][A-Z0-9_]+-\d+`). The page
+ * https://docs.gitlab.com/user/project/issues/managing_issues/#default-closing-pattern was not reachable from the
+ * session that wrote this: `%{issue_ref}` is widened here to every reference form above, so the test is stricter
+ * than GitLab.
+ */
+export const GITLAB_DEFAULT_CLOSING =
+  /\b(?:[Cc]los(?:e[sd]?|ing)|\b[Ff]ix(?:e[sd]|ing)?|\b[Rr]esolv(?:e[sd]?|ing)|\b[Ii]mplement(?:s|ed|ing)?)(:?) +(?:issues? +)?(?:#\d|[\w./-]+#\d|https?:\/\/\S+\/(?:issues|work_items)\/\d|GL-\d|\[issue:[\w./-]*\d|[A-Z][A-Z0-9_]+-\d)/;
 
 export const HOSTILE = [
   'Please review',
@@ -26,6 +48,9 @@ export const HOSTILE = [
   'Fixes: https://github.com/o/r/issues/2',
   'Resolving #3 and Implemented: !4, fixing o/r#5, CLOSED #6, fix #7',
   'safe \u202Eevil\u202C text \u2066x\u2069',
+  'Closes https://gitlab.example.com/grp/iac/-/issues/12 and https://gitlab.example.com/grp/iac/-/work_items/7',
+  'Closes GL-12, Implementing GL-12, Closes [issue:12], Closes [issue:grp/iac/12], Resolves PROJ-123, Fixes GH-12',
+  'Fixes https://github.com/o/r/issues/2 cc @/ent:admins \uFEFF\u200E\u061C',
   '{html}<script>x</script>{html} {code}y{code} [label|https://evil.example.com] [~admin]',
   '```',
   '/merge',

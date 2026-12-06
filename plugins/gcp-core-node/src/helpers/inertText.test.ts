@@ -1,5 +1,5 @@
-import { inertBlock, inertLine } from './inertText';
-import { expectInert, HOSTILE } from './inertText.testUtils';
+import { inertBlock, inertLine, inertText } from './inertText';
+import { expectInert, GITLAB_DEFAULT_CLOSING, HOSTILE, ISSUE_REFERENCE } from './inertText.testUtils';
 
 describe('inert user text (forge quick actions, mentions, references)', () => {
   it('a block is fenced, neutralised and capped', () => {
@@ -48,3 +48,32 @@ describe('closing keywords, bidi controls and Jira markup', () => {
     expect(inertLine('a‮b⁦c⁩d‏e', 50)).toBe('abcde');
   });
 });
+
+describe('references without a sigil (the closing pattern is configurable, so the reference must not form)', () => {
+  const forms = [
+    'Closes https://gitlab.example.com/grp/iac/-/issues/12',
+    'Fixes: https://gitlab.example.com/grp/iac/-/issues/12 and https://gitlab.example.com/grp/iac/-/work_items/7',
+    'Closes GL-12',
+    'Implementing GL-12',
+    'Closes [issue:12]',
+    'Closes [issue:grp/iac/12]',
+    'Resolves PROJ-123',
+    'Fixes GH-12',
+    'Fixes https://github.com/o/r/issues/2',
+    'Closing issues #1, #2 and #3',
+  ];
+  it.each(forms)('%s', text => {
+    // The transcribed default pattern does match the raw form: the check below is meaningful.
+    expect(text).toMatch(GITLAB_DEFAULT_CLOSING);
+    for (const out of [inertLine(text, 300), inertText(text, 300), inertBlock(text, 400)]) {
+      expect(out).not.toMatch(GITLAB_DEFAULT_CLOSING);
+      expect(out).not.toMatch(ISSUE_REFERENCE);
+    }
+  });
+
+  it('drops invisible marks and breaks enterprise-team mentions', () => {
+    expect(inertLine('a\uFEFFb\u200Ec\u061Cd', 50)).toBe('abcd');
+    expectInert(inertLine('cc @/ent:admins', 50), 50);
+  });
+});
+

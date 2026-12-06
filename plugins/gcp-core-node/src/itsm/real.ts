@@ -55,7 +55,9 @@ function userText(input: ItsmRecordInput): string {
 function facts(input: ItsmRecordInput): string[] {
   const lines = [`Plugin: ${input.plugin}`, `Action: ${input.action}`, `Project: ${input.projectId}`, `Actor: ${input.actorEmail}`].map(l => inertLine(l, 400));
   const link = safeLink(input.externalUrl);
-  if (link) lines.push('', `Change: ${inertLine(link, 2000)}`);
+  // The link stays clickable: safeLink already kept only a parsed https URL (no space, newline or markup), set by the
+  // plugin, not by the requester.
+  if (link && link.length <= 2000) lines.push('', `Change: ${link}`);
   return lines;
 }
 

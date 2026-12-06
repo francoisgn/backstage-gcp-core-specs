@@ -1,6 +1,7 @@
 /**
  * User-supplied text written into a merge request, pull request, commit or ticket with the bot's token is rendered
- * inert: forge markup in it (quick actions, mentions, references, closing keywords, Jira wiki macros and links) is
+ * inert: forge markup in it (quick actions, mentions, references with or without a sigil, closing keywords, Jira wiki
+ * macros and links) is
  * broken with a zero-width space, bidirectional controls are dropped, a block is fenced, and the length is capped.
  */
 const ZW = '​';
@@ -15,8 +16,8 @@ const TRUNCATED = '\n… (truncated)';
  * (a zero-width space after its first letter), so no separator, colon or reference form after it can match.
  */
 const CLOSING = /\b(?:clos(?:e[sd]?|ing)|fix(?:e[sd]|ing)?|resolv(?:e[sd]?|ing)|implement(?:s|ed|ing)?)\b/gi;
-/** Bidirectional controls (Unicode UAX #9: embeddings, overrides, isolates, marks): text must read as it is. */
-const BIDI = /[\u202A-\u202E\u2066-\u2069\u200E\u200F\u061C]/g;
+/** Bidirectional controls (Unicode UAX #9: embeddings, overrides, isolates, marks) and U+FEFF: text reads as it is. */
+const BIDI = /[\u202A-\u202E\u2066-\u2069\u200E\u200F\u061C\uFEFF]/g;
 
 /** Drops C0 control characters other than tab and newline (and DEL); CRLF becomes LF. */
 function stripControls(text: string): string {
@@ -33,14 +34,21 @@ function neutralise(text: string): string {
     .split('\n')
     .map(line => (/^\s*\//.test(line) ? `${ZW}${line}` : line))
     .join('\n')
-    .replace(/(^|[^\w])@(?=[\w-])/g, `$1@${ZW}`)
+    // Mentions, GitHub enterprise-team mentions (`@/ent:slug`) included.
+    .replace(/(^|[^\w])@(?=[\w/-])/g, `$1@${ZW}`)
     .replace(/([#!])(?=\w)/g, `$1${ZW}`)
     .replace(/\[~/g, `[${ZW}~`)
     // Jira wiki macros (`{noformat}`, `{html}`, `{code}`…) and links (`[label|url]`) are not formed.
     .replace(/\{(?=[a-z])/gi, `{${ZW}`)
     .replace(/\[(?=[^\]\n]*\|)/g, `[${ZW}`)
     .replace(/\|/g, `${ZW}|`)
-    .replace(CLOSING, m => `${m[0]}${ZW}${m.slice(1)}`);
+    .replace(CLOSING, m => `${m[0]}${ZW}${m.slice(1)}`)
+    // References without a sigil: the closing pattern is configurable by the forge's administrator, so no keyword
+    // list can hold; the reference itself is broken instead. A URL loses its `://`, and a digit run after a letter,
+    // `-`, `:`, `/` or `[` gets a zero-width space before it (issue and work-item URLs, `GL-12`, `[issue:12]`,
+    // external tracker keys `PROJ-123`, `GH-12`). GitLab scans the raw text, so the code fence alone does not help.
+    .replace(/:\/\//g, `:${ZW}//`)
+    .replace(/(?<=[A-Za-z:/[-])(?=\d)/g, ZW);
 }
 
 function cap(text: string, max: number, marker: string): string {

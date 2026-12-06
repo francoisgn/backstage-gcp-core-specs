@@ -197,6 +197,9 @@ describe('links returned by the tracker are kept only when they are https', () =
     const gl2 = fake(() => ({ status: 201, json: { iid: 1 } }));
     await createGitlabIssueItsmHook({ baseUrl: 'https://gitlab.example.com', project: 'g/p', token: 't', fetch: gl2.fetch }).recordEvent({ ...input, externalUrl: evil });
     expect(JSON.parse(gl2.seen[0].body!).description).not.toContain('Change:');
+    const gl3 = fake(() => ({ status: 201, json: { iid: 1 } }));
+    await createGitlabIssueItsmHook({ baseUrl: 'https://gitlab.example.com', project: 'g/p', token: 't', fetch: gl3.fetch }).recordEvent(input);
+    expect(JSON.parse(gl3.seen[0].body!).description).toContain('Change: https://git.example.com/mr/1');
     const wh = fake(() => ({ status: 200, json: { ticketKey: 'T-1', ticketUrl: evil } }));
     expect(await createWebhookItsmHook({ url: 'https://hooks.example.com/x', fetch: wh.fetch }).recordEvent(input)).toEqual({ status: 'recorded', ticketKey: 'T-1' });
   });
