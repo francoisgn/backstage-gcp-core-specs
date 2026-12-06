@@ -151,6 +151,15 @@ describe('Google Service Usage client', () => {
     expect(seen[0].body).toEqual({ disableDependentServices: false, checkIfServiceHasUsage: 'CHECK' });
   });
 
+  it('an operation error message is redacted before it reaches the error', async () => {
+    const { http } = fakeGoogle(({ method }) =>
+      method === 'POST' ? { json: { name: 'operations/op9', done: true, error: { code: 7, message: 'denied for https://bot:hunter2@h.example.com/x?token=t0k' } } } : undefined,
+    );
+    const err = await createGoogleServiceUsageClient({ http }).enableService('p1', 'a.googleapis.com').catch(e => e);
+    expect(err.code).toBe('UPSTREAM_ERROR');
+    expect(err.message).not.toMatch(/hunter2|t0k/);
+  });
+
   it('gives up polling after maxPolls with the operation still running', async () => {
     const { http } = fakeGoogle(({ url, method }) => {
       if (method === 'POST') return { json: { name: 'operations/op3', done: false } };

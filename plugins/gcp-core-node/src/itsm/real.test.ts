@@ -61,6 +61,19 @@ describe('Jira hooks', () => {
   });
 });
 
+describe('ITSM failure text', () => {
+  it('a failure carries the suite code and HTTP status only, never the error text', async () => {
+    const failing: FetchLike = async () => {
+      throw new Error('connect to https://bot:hunter2@jira.example.com?token=t0k refused');
+    };
+    const hook = createJiraItsmHook({ flavor: 'dc', baseUrl: 'https://jira.example.com', projectKey: 'CHG', authType: 'bearer', token: 't', fetch: failing });
+    expect(await hook.recordEvent(input)).toEqual({ status: 'failed', error: 'INTERNAL' });
+    const { fetch } = fake(() => ({ status: 400 }));
+    const h2 = createJiraItsmHook({ flavor: 'dc', baseUrl: 'https://jira.example.com', projectKey: 'CHG', authType: 'bearer', token: 't', fetch });
+    expect(await h2.recordEvent(input)).toEqual({ status: 'failed', error: 'UPSTREAM_ERROR (HTTP 400)' });
+  });
+});
+
 describe('GitLab and GitHub issue hooks', () => {
   it('GitLab: project path encoded, PRIVATE-TOKEN, comma-separated labels', async () => {
     const { fetch, seen } = fake(() => ({ status: 201, json: { iid: 12, web_url: 'https://gitlab.example.com/g/p/-/issues/12' } }));

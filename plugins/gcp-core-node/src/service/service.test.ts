@@ -84,6 +84,15 @@ describe('createGcpCoreService', () => {
     expect(calls).toBe(1);
   });
 
+  it('Jira Cloud needs the account e-mail of its basic auth', () => {
+    expect(() =>
+      createGcpCoreService({
+        config: new ConfigReader({ gcpCore: { itsm: { mode: 'jira-cloud', jira: { baseUrl: 'https://jira.example.com', projectKey: 'K', token: 't' } } } }),
+        logger: mockServices.logger.mock(),
+      }),
+    ).toThrow(/gcpCore.itsm.jira.email is required/);
+  });
+
   it('names the missing key of a selected mode', () => {
     expect(() =>
       createGcpCoreService({
