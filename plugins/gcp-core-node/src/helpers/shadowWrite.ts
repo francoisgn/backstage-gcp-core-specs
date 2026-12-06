@@ -30,6 +30,18 @@ export interface ShadowWriteOptions<T> {
 /** Whether the write ran; `shadow_skip` when shadow mode held it back. */
 export type ShadowWriteResult<T> = { executed: true; result: T } | { executed: false; outcome: 'shadow_skip' };
 
+/**
+ * Thrown when the write succeeded but its audit row could not be stored. `executed` is true and `result` holds the
+ * write's result: do not retry the write; record or alert on the missing audit row instead.
+ */
+export class AuditAfterWriteError<T = unknown> extends Error {
+  readonly executed = true;
+  constructor(readonly action: string, readonly result: T) {
+    super(`${action}: executed, but the audit row could not be stored`);
+    this.name = 'AuditAfterWriteError';
+  }
+}
+
 /** Runs an external write unless shadow mode is on, and audits both cases (SUITE.md §5). */
 export async function shadowWrite<T>(options: ShadowWriteOptions<T>): Promise<ShadowWriteResult<T>> {
   const base = {
@@ -76,18 +88,6 @@ export async function shadowWrite<T>(options: ShadowWriteOptions<T>): Promise<Sh
     throw new AuditAfterWriteError(options.action, result);
   }
   return { executed: true, result };
-}
-
-/**
- * Thrown when the write succeeded but its audit row could not be stored. `executed` is true and `result` holds the
- * write's result: do not retry the write; record or alert on the missing audit row instead.
- */
-export class AuditAfterWriteError<T = unknown> extends Error {
-  readonly executed = true;
-  constructor(readonly action: string, readonly result: T) {
-    super(`${action}: executed, but the audit row could not be stored`);
-    this.name = 'AuditAfterWriteError';
-  }
 }
 
 /** Whether `e` is an `AuditAfterWriteError` (also across package copies). */
