@@ -5,6 +5,7 @@ import {
   ensureAuditLogTable,
   ensureTelemetryTable,
   withAdvisoryLock,
+  advisoryLockKeys,
 } from './index';
 import { collect } from './paginate';
 
@@ -65,6 +66,49 @@ describeDb('PostgreSQL helpers', () => {
     await held;
     expect(await first).toEqual({ acquired: true, result: { acquired: false } });
     expect(await withAdvisoryLock(knex, 'job:sync', async () => 'again')).toEqual({ acquired: true, result: 'again' });
+  });
+
+  it('advisory lock: released when the job throws; holds no transaction while the job runs', async () => {
+    const knex = await databases.init(id);
+    await expect(
+      withAdvisoryLock(knex, 'job:boom', async () => {
+        const { rows } = await knex.raw("select count(*)::int as n from pg_stat_activity where state = 'idle in transaction' and datname = current_database()");
+        expect(rows[0].n).toBe(0);
+        throw new Error('boom');
+      }),
+    ).rejects.toThrow('boom');
+    expect(await withAdvisoryLock(knex, 'job:boom', async () => 'next')).toEqual({ acquired: true, result: 'next' });
+  });
+
+  it('advisory lock: keys are per plugin; different names do not exclude each other', async () => {
+    const knex = await databases.init(id);
+    const out = await withAdvisoryLock(knex, 'sync', async () => ({
+      otherPlugin: await withAdvisoryLock(knex, 'sync', async () => 'b', { pluginId: 'plugin-b' }),
+      otherName: await withAdvisoryLock(knex, 'other', async () => 'c', { pluginId: 'plugin-a' }),
+      same: await withAdvisoryLock(knex, 'sync', async () => 'd', { pluginId: 'plugin-a' }),
+    }), { pluginId: 'plugin-a' });
+    expect(out).toEqual({ acquired: true, result: { otherPlugin: { acquired: true, result: 'b' }, otherName: { acquired: true, result: 'c' }, same: { acquired: false } } });
+    await expect(withAdvisoryLock(knex, 'unprefixed', async () => 1)).rejects.toMatchObject({ code: 'INVALID_REQUEST' });
+  });
+
+  it('advisory lock: losing the holder connection aborts the job signal and is reported', async () => {
+    const knex = await databases.init(id);
+    const [k1, k2] = advisoryLockKeys('plugin-a:lost');
+    const result = withAdvisoryLock(
+      knex,
+      'lost',
+      async signal => {
+        await knex.raw(
+          "select pg_terminate_backend(pid) from pg_locks where locktype = 'advisory' and classid::bigint = ? and objid::bigint = ? and granted",
+          [k1 >>> 0, k2 >>> 0],
+        );
+        for (let i = 0; i < 50 && !signal.aborted; i++) await new Promise(r => setTimeout(r, 20));
+        return signal.aborted;
+      },
+      { pluginId: 'plugin-a' },
+    );
+    await expect(result).rejects.toMatchObject({ code: 'UPSTREAM_UNAVAILABLE' });
+    expect(await withAdvisoryLock(knex, 'lost', async () => 'again', { pluginId: 'plugin-a' })).toEqual({ acquired: true, result: 'again' });
   });
 });
 
