@@ -75,6 +75,21 @@ describeDb('PostgreSQL helpers', () => {
     expect(await withAdvisoryLock(knex, 'job:sync', async () => 'again')).toEqual({ acquired: true, result: 'again' });
   });
 
+  it('advisory lock: the session lock is gone once the call returns (no pooled connection keeps it)', async () => {
+    const knex = await databases.init(id);
+    const [k1, k2] = advisoryLockKeys('plugin-a:held');
+    const held = () =>
+      knex.raw("select count(*)::int as n from pg_locks where locktype = 'advisory' and classid::bigint = ? and objid::bigint = ? and granted", [
+        k1 >>> 0,
+        k2 >>> 0,
+      ]);
+    const during = await withAdvisoryLock(knex, 'held', async () => (await held()).rows[0].n, { pluginId: 'plugin-a' });
+    expect(during).toEqual({ acquired: true, result: 1 });
+    expect((await held()).rows[0].n).toBe(0);
+    await expect(withAdvisoryLock(knex, 'held', async () => Promise.reject(new Error('x')), { pluginId: 'plugin-a' })).rejects.toThrow('x');
+    expect((await held()).rows[0].n).toBe(0);
+  });
+
   it('advisory lock: released when the job throws; holds no transaction while the job runs', async () => {
     const knex = await databases.init(id);
     await expect(

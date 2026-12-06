@@ -35,7 +35,7 @@ export interface AdvisoryLockOptions {
  * runner per job across replicas. Session-level lock (`pg_try_advisory_lock(int, int)` / `pg_advisory_unlock`,
  * https://www.postgresql.org/docs/16/functions-admin.html#FUNCTIONS-ADVISORY-LOCKS) on a dedicated pool connection
  * kept idle (no open transaction, so `idle_in_transaction_session_timeout` cannot drop it); unlocked in `finally`, and
- * released by the server if the process dies. Does not wait: `{ acquired: false }` when busy.
+ * released by the server if the process dies; if the unlock fails, the connection is closed instead of being pooled. Does not wait: `{ acquired: false }` when busy.
  *
  * `fn` receives an `AbortSignal` that aborts if the holder connection is lost (killed backend, proxy timeout); the
  * call then rejects with `UPSTREAM_UNAVAILABLE` once `fn` settles, because another replica may have started. Cost:
@@ -59,6 +59,7 @@ export async function withAdvisoryLock<T>(
   const conn: PgConnection = await knex.client.acquireConnection();
   const lost = new AbortController();
   const onLost = () => lost.abort();
+  let dispose = false;
   conn.on('error', onLost);
   conn.on('end', onLost);
   try {
@@ -69,7 +70,12 @@ export async function withAdvisoryLock<T>(
       if (lost.signal.aborted) throw lockLost(fullName);
       return { acquired: true, result };
     } finally {
-      if (!lost.signal.aborted) await conn.query('select pg_advisory_unlock($1, $2)', [k1, k2]).catch(onLost);
+      if (!lost.signal.aborted) {
+        await conn.query('select pg_advisory_unlock($1, $2)', [k1, k2]).catch(() => {
+          // The session may still hold the lock: never return it to the pool alive (closing it releases the lock).
+          dispose = true;
+        });
+      }
     }
   } catch (err) {
     if (lost.signal.aborted && !(err instanceof GcpCoreError)) throw lockLost(fullName);
@@ -77,6 +83,14 @@ export async function withAdvisoryLock<T>(
   } finally {
     conn.removeListener('error', onLost);
     conn.removeListener('end', onLost);
+    if (dispose || lost.signal.aborted) {
+      // knex's pool validation discards a connection marked `__knex__disposed` (knex 3 lib/client.js).
+      (conn as PgConnection & { __knex__disposed?: unknown }).__knex__disposed ??= 'advisory lock connection discarded';
+      await Promise.race([
+        Promise.resolve(knex.client.destroyRawConnection(conn)).catch(() => undefined),
+        new Promise(r => setTimeout(r, 5_000).unref()),
+      ]);
+    }
     await knex.client.releaseConnection(conn);
   }
 }

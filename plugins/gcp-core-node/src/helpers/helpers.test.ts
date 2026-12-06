@@ -10,6 +10,7 @@ import {
   paginateTokens,
   shadowWrite,
   toCsvStream,
+  withAdvisoryLock,
 } from './index';
 import { assertTableName } from './tableName';
 
@@ -125,6 +126,39 @@ describe('pagination helpers', () => {
   it('clamps page parameters', () => {
     expect(pageParams({})).toEqual({ limit: 50, offset: 0 });
     expect(pageParams({ limit: '5000', offset: '-3' })).toEqual({ limit: 1000, offset: 0 });
+  });
+});
+
+describe('withAdvisoryLock when the unlock fails', () => {
+  function fakeKnex(unlock: () => Promise<unknown>) {
+    const conn: any = {
+      query: jest.fn(async (sql: string) => (sql.includes('pg_try_advisory_lock') ? { rows: [{ locked: true }] } : unlock())),
+      on: jest.fn(),
+      removeListener: jest.fn(),
+    };
+    const order: string[] = [];
+    const client = {
+      config: { client: 'pg' },
+      acquireConnection: async () => conn,
+      destroyRawConnection: jest.fn(async () => void order.push('destroy')),
+      releaseConnection: jest.fn(async () => void order.push('release')),
+    };
+    return { knex: { client } as any, conn, client, order };
+  }
+
+  it('never hands the still-locked connection back to the pool alive', async () => {
+    const { knex, conn, client, order } = fakeKnex(async () => Promise.reject(new Error('statement timeout')));
+    await withAdvisoryLock(knex, 'p:job', async () => 'done').catch(() => undefined);
+    expect(client.destroyRawConnection).toHaveBeenCalledWith(conn);
+    expect(conn.__knex__disposed).toBeTruthy();
+    expect(order).toEqual(['destroy', 'release']);
+  });
+
+  it('a clean unlock keeps the connection', async () => {
+    const { knex, client } = fakeKnex(async () => ({ rows: [{ pg_advisory_unlock: true }] }));
+    expect(await withAdvisoryLock(knex, 'p:job', async () => 'done')).toEqual({ acquired: true, result: 'done' });
+    expect(client.destroyRawConnection).not.toHaveBeenCalled();
+    expect(client.releaseConnection).toHaveBeenCalledTimes(1);
   });
 });
 
