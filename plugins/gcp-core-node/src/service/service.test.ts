@@ -93,6 +93,12 @@ describe('createGcpCoreService', () => {
     ).toThrow(/gcpCore.itsm.jira.email is required/);
   });
 
+  it('warns when the webhook is unsigned', () => {
+    const logger = mockServices.logger.mock();
+    createGcpCoreService({ config: new ConfigReader({ gcpCore: { itsm: { mode: 'webhook', webhook: { url: 'https://hooks.example.com/x' } } } }), logger });
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringContaining('unsigned'));
+  });
+
   it('names the missing key of a selected mode', () => {
     expect(() =>
       createGcpCoreService({

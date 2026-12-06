@@ -149,7 +149,10 @@ export interface Config {
     };
     notifications?: {
       mode?: 'smtp' | 'log' | 'backstage-notifications' | 'simulated';
-      /** `smtp` sends through `overrides.smtpTransport` (a nodemailer-compatible transport, decision #29). */
+      /**
+       * `smtp` sends through `overrides.smtpTransport` (a nodemailer-compatible transport, decision #29). gcp-core reads
+       * only `from`; host, port, secure, username and password are a place for the adopter's own transport code.
+       */
       smtp?: {
         host?: string;
         port?: number;

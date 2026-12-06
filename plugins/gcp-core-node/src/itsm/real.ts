@@ -215,7 +215,8 @@ export function createWebhookItsmHook(options: { url: string; secret?: string; n
         const text = await http.request<string>({
           method: 'POST',
           url: options.url,
-          body: JSON.parse(body),
+          // The exact signed string, so the receiver verifies the bytes it gets.
+          rawBody: body,
           target: 'webhook',
           operation: 'event.post',
           responseType: 'text',

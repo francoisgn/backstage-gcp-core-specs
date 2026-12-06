@@ -16,6 +16,14 @@ describe('smtp notifications', () => {
     });
   });
 
+  it('normalises recipients: trimmed, lowercased, deduplicated, invalid ones dropped, cc without the to', async () => {
+    const sent: any[] = [];
+    const p = createSmtpNotificationProvider({ transport: { sendMail: async m => sent.push(m) }, from: 'b@example.com' });
+    await p.send({ ...msg, to: [' Alice@Example.com', 'alice@example.com', 'not-an-email'], cc: ['ALICE@example.com', 'bob@example.com'] });
+    expect(sent[0].to).toEqual(['alice@example.com']);
+    expect(sent[0].cc).toEqual(['bob@example.com']);
+  });
+
   it('never throws and never copies the server text', async () => {
     const p = createSmtpNotificationProvider({ transport: { sendMail: async () => Promise.reject(new Error('550 alice@example.com rejected')) }, from: 'x@example.com' });
     const r = await p.send(msg);
@@ -33,10 +41,18 @@ describe('Backstage notifications', () => {
       ].filter(u => emails.includes(u.spec.profile.email)),
   };
 
+  it('counts recipients without a catalog user', async () => {
+    const p = createBackstageNotificationProvider({
+      sink: () => ({ send: async () => undefined }),
+      users: { findUsersByEmail: async () => [{ metadata: { name: 'alice' }, spec: { profile: { email: 'alice@example.com' } } }] },
+    });
+    expect(await p.send(msg)).toEqual({ status: 'sent', provider: 'backstage-notifications', unmatchedRecipients: 2 });
+  });
+
   it('maps e-mails to user entities and sends one notification', async () => {
     const sent: any[] = [];
     const p = createBackstageNotificationProvider({ sink: () => ({ send: async o => void sent.push(o) }), users });
-    expect(await p.send(msg)).toEqual({ status: 'sent', provider: 'backstage-notifications' });
+    expect(await p.send(msg)).toEqual({ status: 'sent', provider: 'backstage-notifications', unmatchedRecipients: 1 });
     expect(sent[0]).toEqual({
       recipients: { type: 'entity', entityRef: ['user:corp/bob', 'user:default/alice'] },
       payload: { title: 'Licence reclaimed', description: 'Unused for 30 days.', link: 'https://backstage.example.com/gca', severity: 'high', topic: 'gca.reclaim' },

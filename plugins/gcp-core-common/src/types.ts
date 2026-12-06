@@ -114,6 +114,8 @@ export interface NotificationResult {
   status: 'sent' | 'skipped' | 'failed';
   provider: string;
   error?: string;
+  /** Recipients that could not be reached by this provider (e.g. no catalog user); a count, never the addresses. */
+  unmatchedRecipients?: number;
 }
 
 /** Row of an append-only `<prefix>_audit_log` table (SUITE §5 "Audit"). */

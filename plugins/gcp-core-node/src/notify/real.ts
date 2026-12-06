@@ -1,5 +1,5 @@
 import { stringifyEntityRef } from '@backstage/catalog-model';
-import { GcpCoreError, NotificationMessage, NotificationResult } from '@belayline/backstage-plugin-gcp-core-common';
+import { GcpCoreError, isValidEmail, normalizeEmail, NotificationMessage, NotificationResult } from '@belayline/backstage-plugin-gcp-core-common';
 import type { CatalogUser } from '../directory/real';
 import type { NotificationProvider } from './index';
 
@@ -15,17 +15,22 @@ const withLink = (m: NotificationMessage) => (m.link ? `${m.text}\n\n${m.link}` 
  * (`overrides.smtpTransport = nodemailer.createTransport({...})`), until the dependency decision (#29). Never throws:
  * a delivery failure is `failed` with a fixed reason (the SMTP server's text may quote addresses).
  */
+/** Trimmed, lowercased, deduplicated, valid e-mails only. */
+const recipients = (list: string[]) => [...new Set(list.map(e => normalizeEmail(e)).filter(e => isValidEmail(e)))];
+
 export function createSmtpNotificationProvider(options: { transport: SmtpTransport; from: string }): NotificationProvider {
   if (!options.from) throw new GcpCoreError('CONFIG_INVALID', 'gcpCore.notifications.smtp.from is required');
   return {
     id: 'smtp',
     async send(message) {
-      if (message.to.length === 0) return { status: 'skipped', provider: 'smtp' };
+      const to = recipients(message.to);
+      const cc = recipients(message.cc ?? []).filter(e => !to.includes(e));
+      if (to.length === 0) return { status: 'skipped', provider: 'smtp' };
       try {
         await options.transport.sendMail({
           from: options.from,
-          to: message.to,
-          ...(message.cc?.length ? { cc: message.cc } : {}),
+          to,
+          ...(cc.length ? { cc } : {}),
           subject: message.subject,
           text: withLink(message),
           ...(message.html ? { html: message.html } : {}),
@@ -53,7 +58,7 @@ export interface BackstageNotificationSink {
 /**
  * `backstage-notifications`: recipients (e-mails) become user entities through the catalog, then one notification is
  * sent to all of them. The sink is attached at start by an adopter module (`attachGcpCoreNotificationService`);
- * before that, a send is `failed`. E-mails without a catalog user are dropped (counted, never logged).
+ * before that, a send is `failed`. E-mails without a catalog user are dropped and counted in `unmatchedRecipients` (never logged).
  */
 export function createBackstageNotificationProvider(options: {
   sink: () => BackstageNotificationSink | undefined;
@@ -64,7 +69,7 @@ export function createBackstageNotificationProvider(options: {
     async send(message): Promise<NotificationResult> {
       const sink = options.sink();
       if (!sink) return { status: 'failed', provider: 'backstage-notifications', error: 'notification service not attached' };
-      const emails = [...new Set([...message.to, ...(message.cc ?? [])].map(e => e.toLowerCase()))];
+      const emails = recipients([...message.to, ...(message.cc ?? [])]);
       if (emails.length === 0) return { status: 'skipped', provider: 'backstage-notifications' };
       try {
         const users = await options.users.findUsersByEmail(emails);
@@ -80,7 +85,9 @@ export function createBackstageNotificationProvider(options: {
             ...(message.topic ? { topic: message.topic } : {}),
           },
         });
-        return { status: 'sent', provider: 'backstage-notifications' };
+        const matched = new Set(users.map(u => normalizeEmail(u.spec?.profile?.email ?? '')));
+        const unmatched = emails.filter(e => !matched.has(e)).length;
+        return { status: 'sent', provider: 'backstage-notifications', ...(unmatched ? { unmatchedRecipients: unmatched } : {}) };
       } catch {
         return { status: 'failed', provider: 'backstage-notifications', error: 'notification send failed' };
       }

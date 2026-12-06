@@ -64,7 +64,7 @@ export interface CreateGcpCoreServiceOptions {
 const notYet = (what: string): never => {
   throw new GcpCoreError(
     'CONFIG_INVALID',
-    `${what} is not available in this version of gcp-core yet ); use "simulated" or provide an override`,
+    `${what} is not available in this version of gcp-core; use "simulated" or provide an override`,
   );
 };
 
@@ -248,7 +248,9 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
       });
     }
     if (mode === 'webhook') {
-      return createWebhookItsmHook({ url: requiredUrl(`${k}.webhook.url`), secret: config.getOptionalString(`${k}.webhook.secret`) });
+      const secret = config.getOptionalString(`${k}.webhook.secret`);
+      if (!secret) logger.warn('gcp-core: itsm.webhook.secret is not set, webhook events are sent unsigned');
+      return createWebhookItsmHook({ url: requiredUrl(`${k}.webhook.url`), secret });
     }
     return notYet(`itsm mode "${mode}"`);
   };

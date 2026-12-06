@@ -15,6 +15,8 @@ export interface GcpRequest {
   /** An array value repeats the parameter (`assetTypes=a&assetTypes=b`). */
   query?: Record<string, string | number | boolean | undefined | ReadonlyArray<string>>;
   body?: unknown;
+  /** A JSON body sent byte for byte (e.g. a signed payload); takes precedence over `body`. */
+  rawBody?: string;
   /** For telemetry: the API (`cloudidentity`, `serviceusage`…) and the operation. */
   target: string;
   operation: string;
@@ -70,7 +72,7 @@ export function createGcpHttpClient(options: GcpHttpClientOptions): GcpHttpClien
       else if (v !== undefined) url.searchParams.set(k, String(v));
     }
     const headers = await options.auth.getRequestHeaders();
-    if (req.body !== undefined) headers['content-type'] = 'application/json';
+    if (req.body !== undefined || req.rawBody !== undefined) headers['content-type'] = 'application/json';
     const method = req.method ?? 'GET';
     const attempts = (req.retry ?? (method !== 'POST' && method !== 'PATCH')) ? maxAttempts : 1;
     for (let attempt = 1; ; attempt++) {
@@ -80,7 +82,7 @@ export function createGcpHttpClient(options: GcpHttpClientOptions): GcpHttpClien
         res = await doFetch(url.toString(), {
           method,
           headers,
-          body: req.body === undefined ? undefined : JSON.stringify(req.body),
+          body: req.rawBody ?? (req.body === undefined ? undefined : JSON.stringify(req.body)),
           signal: AbortSignal.timeout(timeoutMs),
           // Never follow a redirect: fetch would resend custom credential headers and the body to another origin.
           redirect: 'manual',

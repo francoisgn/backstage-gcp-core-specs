@@ -88,7 +88,7 @@ gcpCore:
       token: ${DIRECTORY_TOKEN}
       tokenUrl: https://login.example.com/oauth2/token
       clientId: ${DIRECTORY_CLIENT_ID}
-      clientSecret: ${DIRECTORY_CLIENT_SECRET}
+      clientSecret: ${DIRECTORY_CLIENT_SECRET} # sent form-encoded in HTTP Basic (RFC 6749 §2.3.1): test a secret with + / = against your IdP
       scope: directory.read
       fields: # dotted paths in the response
         active: employment.status
@@ -105,7 +105,7 @@ gcpCore:
   notifications:
     mode: log # smtp | log | backstage-notifications | simulated
     smtp: # sent through overrides.smtpTransport (a nodemailer transport the adopter builds), HOW_TO_INTEGRATE.md
-      host: smtp.example.com
+      host: smtp.example.com # host to password: read by your transport code, not by gcp-core
       port: 587
       secure: false
       from: backstage@example.com
