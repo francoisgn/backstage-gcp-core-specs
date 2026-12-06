@@ -48,3 +48,5 @@ url-host  *  cheatsheetseries.owasp.org  # OWASP Logging Cheat Sheet cited by th
 url-host  *  developer.atlassian.com  # Jira REST API official documentation
 url-host  *  confluence.atlassian.com  # Atlassian official documentation (Jira personal access tokens)
 url-host  *  nodemailer.com  # nodemailer official documentation (transport interface used by smtp mode)
+url-host  docs/suite/brand/_build/fonts/OFL-Roboto.txt  github.com/googlefonts  # upstream of the Roboto font, required by its OFL 1.1 licence text
+url-host  docs/suite/brand/_build/fonts/OFL-Roboto.txt  scripts.sil.org  # SIL Open Font License URL, part of the verbatim licence text
