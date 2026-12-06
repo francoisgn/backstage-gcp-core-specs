@@ -1,4 +1,4 @@
-# Belayline GCP suite for Backstage: visual identity
+# GCP plugin suite for Backstage: visual identity
 
 One family, one accent per plug-in (SUITE.md §8). This file documents the banner (1280×320) and social preview
 (1280×640) of every plug-in and the suite banner, and how to regenerate them.
@@ -24,7 +24,7 @@ banner and in the suite mark with its teal accent.
 | Text | `#E6E6E6`; titles `#FFFFFF`; promise `#D4D7DB` | Text column |
 | Suite accent | `#9BF0E1` (Backstage teal) | Suite banner, `apigee-explorer` |
 | Chip fill / border | `rgba(36,39,43,.92)` / `#4A4F55` | Feature chips |
-| Mark text | `#9AA0A6`, "Belayline" in `#E6E6E6` | Suite mark |
+| Mark text | `#9AA0A6`, "GCP Backstage Plugins" in `#E6E6E6` | Suite mark |
 
 | Plug-in | Accent (SUITE §8) | Text tint (title, eyebrow; legible on the dark base) | Mock-up header gradient |
 |---|---|---|---|
@@ -83,7 +83,7 @@ image, each a feature the spec ships in the open-source core.
 ## Suite mark
 
 Six 7 px squares (3×2) in the six accents, the current plug-in's square at full opacity with a white ring, the
-others at 55 %, followed by "**Belayline** · GCP suite for Backstage". Same place on every image (top right).
+others at 55 %, followed by "**GCP Backstage Plugins** · open-source suite". Same place on every image (top right).
 
 ## Per plug-in content
 
@@ -106,7 +106,7 @@ No logo, icon or brand mark of Backstage, Google, Google Cloud, Gemini, Looker, 
 in these images: no product glyph, no product colours arranged as a logo. Product names appear only in text and
 only nominatively, to say what the plug-in works with: "plug-in for Backstage", "Gemini Code Assist seats",
 "Looker (Google Cloud core)", "GCP". The glyphs (foundation blocks, key, tier bars, gauge, switches, matrix) are
-generic shapes drawn in CSS. The project's own name, Belayline, is the only brand shown.
+generic shapes drawn in CSS. The suite's own name, GCP Backstage Plugins (organization `gcp-backstage-plugins`), is the only name shown as a mark.
 
 ## Regenerate
 
