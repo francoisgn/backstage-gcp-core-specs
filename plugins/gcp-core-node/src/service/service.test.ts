@@ -280,3 +280,32 @@ describe('integrations (LOT-003)', () => {
     expect(await seen[0].directory.getAccount('Alice@example.com')).toEqual({ email: 'alice@example.com', displayName: 'Alice', active: true, attributes: {} });
   });
 });
+
+describe('configured URLs must be HTTPS', () => {
+  const build = (gcpCore: object, nodeEnv = 'production') =>
+    createGcpCoreService({ config: new ConfigReader({ gcpCore }), logger: mockServices.logger.mock(), nodeEnv });
+  const prod = { clients: { mode: 'simulated' }, accessResolver: { mode: 'simulated' }, gitops: { provider: 'simulated' }, directory: { mode: 'simulated' }, notifications: { mode: 'log' } };
+
+  it.each([
+    ['itsm.webhook.url', { ...prod, itsm: { mode: 'webhook', webhook: { url: 'http://hooks.example.com/x' } } }],
+    ['itsm.jira.baseUrl', { ...prod, itsm: { mode: 'jira-dc', jira: { baseUrl: 'http://jira.example.com', projectKey: 'K', token: 't' } } }],
+    ['itsm.gitlab.baseUrl', { ...prod, itsm: { mode: 'gitlab-issue', gitlab: { baseUrl: 'http://gitlab.example.com', project: 'g/p', token: 't' } } }],
+    ['itsm.github.apiBaseUrl', { ...prod, itsm: { mode: 'github-issue', github: { apiBaseUrl: 'http://ghe.example.com/api/v3', repository: 'o/r', token: 't' } } }],
+    ['gitops.baseUrl', { ...prod, itsm: { mode: 'log' }, gitops: { provider: 'gitlab', baseUrl: 'http://gitlab.example.com', token: 't' } }],
+    ['directory.http.url', { ...prod, itsm: { mode: 'log' }, directory: { mode: 'http', http: { url: 'http://hr.example.com/{email}', token: 't' } } }],
+    ['directory.http.tokenUrl', { ...prod, itsm: { mode: 'log' }, directory: { mode: 'http', http: { url: 'https://hr.example.com/{email}', authType: 'oauth2-client-credentials', tokenUrl: 'http://idp.example.com/t', clientId: 'a', clientSecret: 'b' } } }],
+    ['directory.http.managerLookup.url', { ...prod, itsm: { mode: 'log' }, directory: { mode: 'http', http: { url: 'https://hr.example.com/{email}', token: 't', managerLookup: { idField: 'm', url: 'http://hr.example.com/{id}', emailField: 'e' } } } }],
+  ])('%s over http refuses to start', (key, gcpCore) => {
+    expect(() => build(gcpCore)).toThrow(new RegExp(`gcpCore.${key.replace(/\./g, '\\.')} must be an https URL`));
+  });
+
+  it('refuses credentials in a URL', () => {
+    expect(() => build({ ...prod, itsm: { mode: 'webhook', webhook: { url: 'https://u:p@hooks.example.com/x' } } })).toThrow(/must not carry credentials/);
+  });
+
+  it('allows http://localhost outside production only', () => {
+    const local = { ...prod, itsm: { mode: 'webhook', webhook: { url: 'http://localhost:7007/hook' } } };
+    expect(() => build(local, 'development')).not.toThrow();
+    expect(() => build(local)).toThrow(/must be an https URL/);
+  });
+});

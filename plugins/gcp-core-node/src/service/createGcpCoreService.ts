@@ -193,6 +193,26 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
     return v;
   };
 
+  // SUITE.md §5 "Links: HTTPS only": a token, a client secret or a payload never travels in clear.
+  const production = (options.nodeEnv ?? process.env.NODE_ENV) === 'production';
+  const checkUrl = (key: string, value: string): string => {
+    let u: URL;
+    try {
+      u = new URL(value);
+    } catch {
+      throw new GcpCoreError('CONFIG_INVALID', `${key} must be an https URL`);
+    }
+    if (u.username || u.password) throw new GcpCoreError('CONFIG_INVALID', `${key} must not carry credentials`);
+    const local = u.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(u.hostname) && !production;
+    if (u.protocol !== 'https:' && !local) throw new GcpCoreError('CONFIG_INVALID', `${key} must be an https URL (http://localhost only outside production)`);
+    return value;
+  };
+  const requiredUrl = (key: string) => checkUrl(key, required(key));
+  const optionalUrl = (key: string) => {
+    const v = config.getOptionalString(key);
+    return v === undefined ? undefined : checkUrl(key, v);
+  };
+
   const itsmFor = (mode: string): GcpItsmHook => {
     if (mode === 'log') return createLogItsmHook(logger);
     if (mode === 'simulated') return createSimulatedItsmHook();
@@ -201,7 +221,7 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
       const authType = (config.getOptionalString(`${k}.jira.authType`) ?? (mode === 'jira-cloud' ? 'basic' : 'bearer')) as 'bearer' | 'basic';
       return createJiraItsmHook({
         flavor: mode === 'jira-cloud' ? 'cloud' : 'dc',
-        baseUrl: required(`${k}.jira.baseUrl`),
+        baseUrl: requiredUrl(`${k}.jira.baseUrl`),
         projectKey: required(`${k}.jira.projectKey`),
         issueType: config.getOptionalString(`${k}.jira.issueType`),
         authType,
@@ -212,7 +232,7 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
     }
     if (mode === 'gitlab-issue') {
       return createGitlabIssueItsmHook({
-        baseUrl: required(`${k}.gitlab.baseUrl`),
+        baseUrl: requiredUrl(`${k}.gitlab.baseUrl`),
         project: required(`${k}.gitlab.project`),
         token: required(`${k}.gitlab.token`),
         labels: config.getOptionalStringArray(`${k}.gitlab.labels`),
@@ -220,14 +240,14 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
     }
     if (mode === 'github-issue') {
       return createGithubIssueItsmHook({
-        apiBaseUrl: config.getOptionalString(`${k}.github.apiBaseUrl`),
+        apiBaseUrl: optionalUrl(`${k}.github.apiBaseUrl`),
         repository: required(`${k}.github.repository`),
         token: required(`${k}.github.token`),
         labels: config.getOptionalStringArray(`${k}.github.labels`),
       });
     }
     if (mode === 'webhook') {
-      return createWebhookItsmHook({ url: required(`${k}.webhook.url`), secret: config.getOptionalString(`${k}.webhook.secret`) });
+      return createWebhookItsmHook({ url: requiredUrl(`${k}.webhook.url`), secret: config.getOptionalString(`${k}.webhook.secret`) });
     }
     return notYet(`itsm mode "${mode}"`);
   };
@@ -242,8 +262,8 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
       defaultBranch: config.getOptionalString('gcpCore.gitops.defaultBranch'),
       shadowMode: settings.shadowMode,
     };
-    if (provider === 'gitlab') return createGitlabGitOpsProvider({ ...base, baseUrl: required('gcpCore.gitops.baseUrl') });
-    if (provider === 'github') return createGithubGitOpsProvider({ ...base, apiBaseUrl: config.getOptionalString('gcpCore.gitops.baseUrl') });
+    if (provider === 'gitlab') return createGitlabGitOpsProvider({ ...base, baseUrl: requiredUrl('gcpCore.gitops.baseUrl') });
+    if (provider === 'github') return createGithubGitOpsProvider({ ...base, apiBaseUrl: optionalUrl('gcpCore.gitops.baseUrl') });
     return notYet(`gitops provider "${provider}"`);
   };
   const gitops = shadowGitOpsProvider(o.gitops ?? gitopsFor(settings.gitopsProvider), shadowCtx);
@@ -257,14 +277,14 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
       const fields = h.getOptionalConfig('fields');
       const manager = h.getOptionalConfig('managerLookup');
       return createHttpDirectoryProvider({
-        url: required('gcpCore.directory.http.url'),
+        url: requiredUrl('gcpCore.directory.http.url'),
         authType,
         headerName: h.getOptionalString('headerName'),
         token: authType === 'oauth2-client-credentials' ? undefined : required('gcpCore.directory.http.token'),
         clientCredentials:
           authType === 'oauth2-client-credentials'
             ? {
-                tokenUrl: required('gcpCore.directory.http.tokenUrl'),
+                tokenUrl: requiredUrl('gcpCore.directory.http.tokenUrl'),
                 clientId: required('gcpCore.directory.http.clientId'),
                 clientSecret: required('gcpCore.directory.http.clientSecret'),
                 scope: h.getOptionalString('scope'),
@@ -279,7 +299,7 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
         },
         managerLookup: manager && {
           idField: manager.getString('idField'),
-          url: manager.getString('url'),
+          url: checkUrl('gcpCore.directory.http.managerLookup.url', manager.getString('url')),
           emailField: manager.getString('emailField'),
         },
       });
