@@ -29,11 +29,13 @@ const build = (gcpCore: object, overrides: object = {}) =>
 const change = { repository: 'g/r', branch: 'b', title: 't', description: 'd', actorEmail: 'u@example.com', mutations: [replaceFileMutation('x.tf', 'a = 2\n')] };
 
 describe('gcp-iam: catalog groups are not trusted unless configured', () => {
+  // Number of demo-payments-dev in the simulated inventory.
+  const PAYMENTS_DEV = String(100000000001);
   const policies = [
     {
-      resource: '//cloudresourcemanager.googleapis.com/projects/100000000001',
+      resource: `//cloudresourcemanager.googleapis.com/projects/${PAYMENTS_DEV}`,
       assetType: 'cloudresourcemanager.googleapis.com/Project',
-      project: 'projects/100000000001',
+      project: `projects/${PAYMENTS_DEV}`,
       bindings: [{ role: 'roles/editor', members: ['group:team@example.com'] }],
     },
   ];

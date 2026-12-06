@@ -28,7 +28,7 @@ describe('inert user text (forge quick actions, mentions, references)', () => {
 describe('closing keywords, bidi controls and Jira markup', () => {
   it.each([
     'Closing https://gitlab.example.com/g/p/-/issues/1',
-    'Fixes: https://github.com/o/r/issues/2',
+    'Fixes: https://github.example.com/o/r/issues/2',
     'Resolving #3',
     'Implemented: #4',
     'fixing o/r#5',
@@ -60,7 +60,7 @@ describe('references without a sigil (the closing pattern is configurable, so th
     'Closes [issue:grp/iac/12]',
     'Resolves PROJ-123',
     'Fixes GH-12',
-    'Fixes https://github.com/o/r/issues/2',
+    'Fixes https://github.example.com/o/r/issues/2',
     'Closing issues #1, #2 and #3',
   ];
   it.each(forms)('%s', text => {

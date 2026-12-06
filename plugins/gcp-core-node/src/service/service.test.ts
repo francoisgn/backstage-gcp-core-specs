@@ -388,7 +388,7 @@ describe('call telemetry', () => {
   it('the shared Google client sends the ADC token to Google API hosts only', async () => {
     const fetch = jest.fn(async () => ({ status: 200, ok: true, text: async () => '{}' }));
     const core = createGcpCoreService({ config: new ConfigReader({}), logger: mockServices.logger.mock(), overrides: { auth: createSimulatedAuth() }, fetch });
-    await core.http.request({ url: 'https://billingbudgets.googleapis.com/v1/x', target: 't', operation: 'o' });
+    await core.http.request({ url: 'https://serviceusage.googleapis.com/v1/x', target: 't', operation: 'o' });
     await expect(core.http.request({ url: 'https://hooks.example.com/x', target: 't', operation: 'o' })).rejects.toMatchObject({ code: 'CONFIG_INVALID' });
     expect(fetch).toHaveBeenCalledTimes(1);
   });
