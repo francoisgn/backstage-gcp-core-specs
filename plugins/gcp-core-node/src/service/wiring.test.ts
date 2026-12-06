@@ -87,6 +87,41 @@ describe('every built-in outbound client records telemetry', () => {
   });
 });
 
+describe('telemetry of the OAuth2 token call and of SMTP sends', () => {
+  it('the directory token request and the lookup are both recorded', async () => {
+    const telemetry = createInMemoryTelemetryRecorder();
+    const tokenFetch: FetchLike = async u =>
+      u.includes('/token') ? { status: 200, ok: true, text: async () => '{"access_token":"a","expires_in":3600}' } : fetch(u, { method: 'GET', headers: {} });
+    const core = createGcpCoreService({
+      config: new ConfigReader({
+        gcpCore: { directory: { mode: 'http', http: { url: 'https://hr.example.com/people/{email}', authType: 'oauth2-client-credentials', tokenUrl: 'https://idp.example.com/token', clientId: 'c', clientSecret: 's', fields: { active: 'status' } } } },
+      }),
+      logger: mockServices.logger.mock(),
+      overrides: { telemetry },
+      fetch: tokenFetch,
+    });
+    await core.directory.getAccount('a@example.com');
+    expect(telemetry.events.map(e => [e.target, e.operation])).toEqual([
+      ['directory', 'oauth2.token'],
+      ['directory', 'people.get'],
+    ]);
+  });
+
+  it('an SMTP send is recorded, ok or error', async () => {
+    const telemetry = createInMemoryTelemetryRecorder();
+    let fail = false;
+    const sendMail = async () => (fail ? Promise.reject(new Error('550')) : undefined);
+    const core = build({ shadowMode: false, notifications: { mode: 'smtp', smtp: { from: 'b@example.com' } } }, { telemetry, smtpTransport: { sendMail } });
+    await core.notifications.send({ to: ['a@example.com'], subject: 's', text: 't' });
+    fail = true;
+    await core.notifications.send({ to: ['a@example.com'], subject: 's', text: 't' });
+    expect(telemetry.events.map(e => [e.target, e.operation, e.outcome])).toEqual([
+      ['smtp', 'mail.send', 'ok'],
+      ['smtp', 'mail.send', 'error'],
+    ]);
+  });
+});
+
 describe('telemetry retention', () => {
   afterEach(() => jest.useRealTimers());
 

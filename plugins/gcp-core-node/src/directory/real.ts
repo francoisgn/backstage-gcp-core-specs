@@ -2,6 +2,7 @@ import { DirectoryAccount, DirectoryActivity, GcpCoreError, isValidEmail, normal
 import { createHeaderAuth } from '../auth/headerAuth';
 import { createGcpHttpClient, FetchLike } from '../auth/http';
 import type { HttpSeams } from '../itsm/real';
+import type { TelemetryRecorder } from '../helpers/telemetry';
 import { directoryFromLookup, DirectoryProvider } from './index';
 
 /** Reads `a.b.0.c` from a JSON value; undefined when any step is missing. */
@@ -44,7 +45,9 @@ export interface ClientCredentials {
  * gives none); concurrent callers share one request; a failure is not cached. Client authentication with HTTP Basic,
  * id and secret form-encoded first (RFC 6749 §2.3.1, https://www.rfc-editor.org/rfc/rfc6749#section-2.3.1).
  */
-export function createClientCredentialsTokenSource(options: ClientCredentials & { fetch?: FetchLike; now?: () => number; timeoutMs?: number }) {
+export function createClientCredentialsTokenSource(
+  options: ClientCredentials & { fetch?: FetchLike; now?: () => number; timeoutMs?: number; telemetry?: TelemetryRecorder },
+) {
   const doFetch: FetchLike = options.fetch ?? ((url, init) => fetch(url, init) as any);
   const now = options.now ?? Date.now;
   let cached: { token: string; expires: number } | undefined;
@@ -80,7 +83,9 @@ export function createClientCredentialsTokenSource(options: ClientCredentials & 
   return {
     async getToken(): Promise<string> {
       if (cached && cached.expires > now()) return cached.token;
-      inflight ??= load().finally(() => {
+      const tracked = () =>
+        options.telemetry ? options.telemetry.track({ target: 'directory', operation: 'oauth2.token', origin: 'JOB' }, load) : load();
+      inflight ??= tracked().finally(() => {
         inflight = undefined;
       });
       return inflight;
@@ -130,7 +135,7 @@ export function createHttpDirectoryProvider(options: HttpDirectoryOptions): Dire
   }
   const tokens =
     oauth && options.clientCredentials
-      ? createClientCredentialsTokenSource({ ...options.clientCredentials, fetch: options.fetch })
+      ? createClientCredentialsTokenSource({ ...options.clientCredentials, fetch: options.fetch, telemetry: options.telemetry })
       : undefined;
   const headers = async (): Promise<Record<string, string>> => {
     if (tokens) return { authorization: `Bearer ${await tokens.getToken()}`, accept: 'application/json' };

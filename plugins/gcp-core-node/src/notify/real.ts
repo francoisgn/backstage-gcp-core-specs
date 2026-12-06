@@ -4,6 +4,7 @@ import { createTransport } from 'nodemailer';
 import { GcpCoreError, isValidEmail, normalizeEmail, NotificationMessage, NotificationResult } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import type { CatalogUser } from '../directory/real';
 import { safeLink } from '../helpers/safeLink';
+import type { TelemetryRecorder } from '../helpers/telemetry';
 import type { NotificationProvider } from './index';
 
 /** The part of a nodemailer transport gcp-core uses (`transporter.sendMail`, https://nodemailer.com/usage/). */
@@ -47,7 +48,7 @@ export function createSmtpTransportFromConfig(smtp: Config | undefined): SmtpTra
  * `smtp`: sends through nodemailer, built from configuration or injected (`overrides.smtpTransport`). Never throws:
  * a delivery failure is `failed` with a fixed reason (the SMTP server's text may quote addresses).
  */
-export function createSmtpNotificationProvider(options: { transport: SmtpTransport; from: string }): NotificationProvider {
+export function createSmtpNotificationProvider(options: { transport: SmtpTransport; from: string; telemetry?: TelemetryRecorder }): NotificationProvider {
   if (!options.from) throw new GcpCoreError('CONFIG_INVALID', 'gcpCore.notifications.smtp.from is required');
   return {
     id: 'smtp',
@@ -56,14 +57,16 @@ export function createSmtpNotificationProvider(options: { transport: SmtpTranspo
       const cc = recipients(message.cc ?? []).filter(e => !to.includes(e));
       if (to.length === 0) return { status: 'skipped', provider: 'smtp' };
       try {
-        await options.transport.sendMail({
-          from: options.from,
-          to,
-          ...(cc.length ? { cc } : {}),
-          subject: message.subject,
-          text: withLink(message),
-          ...(message.html ? { html: message.html } : {}),
-        });
+        const send = () =>
+          options.transport.sendMail({
+            from: options.from,
+            to,
+            ...(cc.length ? { cc } : {}),
+            subject: message.subject,
+            text: withLink(message),
+            ...(message.html ? { html: message.html } : {}),
+          });
+        await (options.telemetry ? options.telemetry.track({ target: 'smtp', operation: 'mail.send', origin: 'JOB' }, send) : send());
         return { status: 'sent', provider: 'smtp' };
       } catch {
         return { status: 'failed', provider: 'smtp', error: 'SMTP send failed' };

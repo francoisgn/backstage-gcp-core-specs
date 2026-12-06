@@ -363,7 +363,7 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
     if (mode === 'smtp') {
       const from = required('gcpCore.notifications.smtp.from');
       const transport = o.smtpTransport ?? createSmtpTransportFromConfig(config.getOptionalConfig('gcpCore.notifications.smtp'));
-      return createSmtpNotificationProvider({ transport, from });
+      return createSmtpNotificationProvider({ transport, from, telemetry });
     }
     if (mode === 'backstage-notifications') {
       return createBackstageNotificationProvider({ sink: () => notificationSink, users: userSource });
