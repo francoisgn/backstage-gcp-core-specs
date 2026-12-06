@@ -25,17 +25,10 @@ export interface TelemetryRecorder {
 
 /** Retention must be a finite number of days ≥ 1 (NaN or a negative value would delete everything or nothing). */
 function checkRetention(days: number): void {
-  if (!Number.isFinite(days) || days < 1)
-    throw new GcpCoreError(
-      'INVALID_REQUEST',
-      'telemetry retention must be at least 1 day',
-    );
+  if (!Number.isFinite(days) || days < 1) throw new GcpCoreError('INVALID_REQUEST', 'telemetry retention must be at least 1 day');
 }
 
-function makeTrack(
-  record: (e: TelemetryEvent) => Promise<void>,
-  now: () => number,
-) {
+function makeTrack(record: (e: TelemetryEvent) => Promise<void>, now: () => number) {
   return async <T>(
     call: { target: string; operation: string; origin: TelemetryOrigin },
     fn: () => Promise<T>,
@@ -49,25 +42,18 @@ function makeTrack(
       throw e;
     } finally {
       // Telemetry must never break the call it measures.
-      await record({
-        ...call,
-        durationMs: Math.max(0, now() - start),
-        outcome,
-      }).catch(() => undefined);
+      await record({ ...call, durationMs: Math.max(0, now() - start), outcome }).catch(() => undefined);
     }
   };
 }
 
 /** In-memory recorder for tests and simulated mode; `events` is inspectable. */
-export function createInMemoryTelemetryRecorder(
-  options: { now?: () => Date; maxEvents?: number } = {},
-) {
+export function createInMemoryTelemetryRecorder(options: { now?: () => Date; maxEvents?: number } = {}) {
   const now = options.now ?? (() => new Date());
   const events: Required<TelemetryEvent>[] = [];
   const record = async (event: TelemetryEvent) => {
     events.push({ ...event, occurredAt: event.occurredAt ?? now() });
-    if (options.maxEvents !== undefined && events.length > options.maxEvents)
-      events.splice(0, events.length - options.maxEvents);
+    if (options.maxEvents !== undefined && events.length > options.maxEvents) events.splice(0, events.length - options.maxEvents);
   };
   const recorder: TelemetryRecorder & { events: Required<TelemetryEvent>[] } = {
     events,
@@ -87,18 +73,13 @@ export function createInMemoryTelemetryRecorder(
 }
 
 /** Creates the telemetry table if missing (idempotent; call it from the plugin's start-up or a migration). */
-export async function ensureTelemetryTable(
-  knex: Knex,
-  table: string,
-): Promise<void> {
+export async function ensureTelemetryTable(knex: Knex, table: string): Promise<void> {
   assertTableName(table, '_call_telemetry');
   if (await knex.schema.hasTable(table)) return;
   try {
     await knex.schema.createTable(table, t => {
       t.bigIncrements('id').primary();
-      t.timestamp('occurred_at', { useTz: true })
-        .notNullable()
-        .defaultTo(knex.fn.now());
+      t.timestamp('occurred_at', { useTz: true }).notNullable().defaultTo(knex.fn.now());
       t.string('target', 255).notNullable();
       t.string('operation', 255).notNullable();
       t.string('origin', 16).notNullable();
