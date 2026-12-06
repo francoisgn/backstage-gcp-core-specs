@@ -23,4 +23,12 @@ describe('safeLink: a link a provider returns is shown only when it is plain htt
     expect(safeLink('http://localhost:8080/g/p/-/issues/1', 'http://localhost:8080')).toBe('http://localhost:8080/g/p/-/issues/1');
     expect(safeLink('http://localhost:9999/x', 'http://localhost:8080')).toBeUndefined();
   });
+
+  it('the origin branch keeps http(s) only: opaque origins never match', () => {
+    for (const base of ['about:blank', 'data:text/plain,x', SCRIPT_URL]) {
+      expect(safeLink(SCRIPT_URL, base)).toBeUndefined();
+      expect(safeLink('data:text/html,x', base)).toBeUndefined();
+    }
+    expect(safeLink('ftp://localhost:8080/x', 'ftp://localhost:8080')).toBeUndefined();
+  });
 });

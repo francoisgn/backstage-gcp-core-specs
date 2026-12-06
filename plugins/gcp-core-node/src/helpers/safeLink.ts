@@ -14,7 +14,9 @@ export function safeLink(value: unknown, configuredBase?: string): string | unde
   }
   if (u.username || u.password) return undefined;
   if (u.protocol === 'https:') return u.toString();
-  if (configuredBase) {
+  // Only an http(s) URL can share the base's origin: `javascript:`, `data:` or `about:` have the opaque origin
+  // "null", which would equal another opaque origin.
+  if (configuredBase && u.protocol === 'http:') {
     try {
       if (new URL(configuredBase).origin === u.origin) return u.toString();
     } catch {
