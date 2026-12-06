@@ -61,6 +61,39 @@ describe('redactValue', () => {
   });
 });
 
+describe('redaction of header names and schemeless userinfo (hardening)', () => {
+  it('a value under a credential header name is replaced whole', () => {
+    const out = redactValue({
+      'PRIVATE-TOKEN': 'abc',
+      'x-api-key': 'k1',
+      'X-Auth-Token': 'k2',
+      privateToken: 'k3',
+      apiKey: 'k4',
+      'x-gitlab-token': 'k5',
+      client_secret: 'k6',
+      credentials: 'k7',
+      tokenUrl: 'https://idp.example.com/t',
+      ticketKey: 'T-1',
+      projectKey: 'K',
+    }) as Record<string, string>;
+    for (const k of ['PRIVATE-TOKEN', 'x-api-key', 'X-Auth-Token', 'privateToken', 'apiKey', 'x-gitlab-token', 'client_secret', 'credentials']) {
+      expect([k, out[k]]).toEqual([k, '<redacted>']);
+    }
+    expect(out).toMatchObject({ tokenUrl: 'https://idp.example.com/t', ticketKey: 'T-1', projectKey: 'K' });
+  });
+
+  it.each([
+    ['fetch //user:pw1@host.example.com/x failed', 'pw1'],
+    ['clone user:p@ss@host.example.com/x', 'p@ss'],
+    ['clone user:p/ss@host.example.com/x', 'p/ss'],
+    ['at (user:s3cret@db.example.com)', 's3cret'],
+  ])('%s', (text, secret) => {
+    const out = redactText(text);
+    expect(out).not.toContain(secret);
+    expect(out).toMatch(/(host|db)\.example\.com/);
+  });
+});
+
 describe('isGcpCoreError', () => {
   it('does not accept inherited object keys as codes', () => {
     expect(isGcpCoreError(Object.assign(new Error('x'), { name: 'GcpCoreError', code: 'constructor' }))).toBe(false);
