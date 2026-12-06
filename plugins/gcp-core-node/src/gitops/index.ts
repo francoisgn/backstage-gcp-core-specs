@@ -9,3 +9,4 @@ export {
   tfvarsSetMutation,
 } from './mutations';
 export { createSimulatedGitOpsProvider, type SimulatedGitOpsOptions } from './simulated';
+export { createGithubGitOpsProvider, createGitlabGitOpsProvider, repoPath, branchName } from './real';

@@ -1,0 +1,296 @@
+import { GcpCoreError, GitOpsChangeRequestRef, PipelineState, PipelineStatus } from '@belayline/backstage-plugin-gcp-core-common';
+import { createHeaderAuth } from '../auth/headerAuth';
+import { createGcpHttpClient, GcpHttpClient } from '../auth/http';
+import { githubHeaders, githubRepo, gitlabHeaders, HttpSeams } from '../itsm/real';
+import { planMutations } from './mutations';
+import type { GcpGitOpsProvider, GitOpsChangeRequestInput, GitOpsFileVersion } from './types';
+
+const trimSlash = (u: string) => u.replace(/\/+$/, '');
+
+/** A repository file path: relative, no `..` or empty segment, no control character. */
+export function repoPath(path: string): string {
+  const segments = path.split('/');
+  if (!path || path.startsWith('/') || segments.some(s => s === '' || s === '.' || s === '..') || [...path].some(ch => ch.charCodeAt(0) < 0x20)) {
+    throw new GcpCoreError('INVALID_REQUEST', `"${path}" is not a valid repository file path`);
+  }
+  return path;
+}
+
+/** A branch name accepted by both hosts (subset of git check-ref-format). */
+export function branchName(name: string): string {
+  if (!/^[A-Za-z0-9._/-]{1,200}$/.test(name) || name.includes('..') || name.startsWith('/') || name.endsWith('/') || name.endsWith('.lock')) {
+    throw new GcpCoreError('INVALID_REQUEST', `"${name}" is not a valid branch name`);
+  }
+  return name;
+}
+
+function describe(input: GitOpsChangeRequestInput): string {
+  return `${input.description}\n\nRequested by: ${input.actorEmail}`;
+}
+
+const notFound = (err: unknown) => (err as GcpCoreError)?.code === 'NOT_FOUND';
+
+async function orUndefined<T>(p: Promise<T>): Promise<T | undefined> {
+  try {
+    return await p;
+  } catch (err) {
+    if (notFound(err)) return undefined;
+    throw err;
+  }
+}
+
+/** GitLab pipeline statuses (https://docs.gitlab.com/api/pipelines/) mapped to the suite's states. */
+function gitlabState(status?: string): PipelineState {
+  switch (status) {
+    case 'success':
+      return 'success';
+    case 'failed':
+      return 'failed';
+    case 'canceled':
+    case 'canceling':
+      return 'canceled';
+    case 'running':
+      return 'running';
+    case 'created':
+    case 'waiting_for_resource':
+    case 'preparing':
+    case 'pending':
+    case 'scheduled':
+    case 'manual':
+      return 'pending';
+    default:
+      return 'unknown';
+  }
+}
+
+/**
+ * GitLab provider (REST API v4, token in `PRIVATE-TOKEN`): repository files
+ * (https://docs.gitlab.com/api/repository_files/), one commit with every action that also creates the branch from
+ * `start_branch` (https://docs.gitlab.com/api/commits/#create-a-commit-with-multiple-files-and-actions), merge request
+ * (https://docs.gitlab.com/api/merge_requests/) and its `head_pipeline`. In shadow mode it reads and plans only.
+ */
+export function createGitlabGitOpsProvider(
+  options: { baseUrl: string; token: string; defaultBranch?: string; shadowMode: boolean } & HttpSeams,
+): GcpGitOpsProvider {
+  const http: GcpHttpClient = createGcpHttpClient({ auth: createHeaderAuth(gitlabHeaders(options.token)), fetch: options.fetch, sleep: options.sleep });
+  const api = `${trimSlash(options.baseUrl)}/api/v4`;
+  const project = (repo: string) => `${api}/projects/${encodeURIComponent(repo)}`;
+  const req = <T>(url: string, operation: string, extra: Partial<Parameters<GcpHttpClient['request']>[0]> = {}) =>
+    http.request<T>({ url, target: 'gitlab', operation, ...extra });
+  const defaults = new Map<string, Promise<string>>();
+  const defaultBranch = (repo: string) => {
+    if (options.defaultBranch) return Promise.resolve(options.defaultBranch);
+    let hit = defaults.get(repo);
+    if (!hit) {
+      hit = req<{ default_branch?: string }>(project(repo), 'projects.get').then(p => p.default_branch ?? 'main');
+      defaults.set(repo, hit);
+      hit.catch(() => defaults.delete(repo));
+    }
+    return hit;
+  };
+
+  const readFileVersion = async (repo: string, path: string, ref?: string): Promise<GitOpsFileVersion | undefined> => {
+    const f = await orUndefined(
+      req<{ content?: string; encoding?: string; last_commit_id?: string }>(
+        `${project(repo)}/repository/files/${encodeURIComponent(repoPath(path))}`,
+        'files.get',
+        { query: { ref: ref ?? (await defaultBranch(repo)) } },
+      ),
+    );
+    if (!f) return undefined;
+    const content = f.encoding === 'base64' ? Buffer.from(f.content ?? '', 'base64').toString('utf8') : (f.content ?? '');
+    return { content, commitSha: f.last_commit_id ?? '' };
+  };
+
+  const mr = (ref: GitOpsChangeRequestRef) =>
+    req<{ state?: string; head_pipeline?: { status?: string; web_url?: string } | null }>(
+      `${project(ref.repository)}/merge_requests/${encodeURIComponent(ref.id)}`,
+      'merge_requests.get',
+    );
+
+  return {
+    id: 'gitlab',
+    readFileVersion,
+    async readFile(repo, path, ref) {
+      return (await readFileVersion(repo, path, ref))?.content;
+    },
+    async openChangeRequest(input) {
+      const base = input.baseBranch ?? (await defaultBranch(input.repository));
+      const files = await planMutations(input.mutations, p => readFileVersion(input.repository, p, base).then(v => v?.content));
+      if (files.length === 0) return { status: 'no_change', files };
+      if (options.shadowMode) return { status: 'shadow_skip', files };
+      const branch = branchName(input.branch);
+      const existing = await orUndefined(req(`${project(input.repository)}/repository/branches/${encodeURIComponent(branch)}`, 'branches.get'));
+      if (existing) throw new GcpCoreError('CONFLICT', `Branch ${branch} already exists in ${input.repository}`);
+      await req(`${project(input.repository)}/repository/commits`, 'commits.create', {
+        method: 'POST',
+        body: {
+          branch,
+          start_branch: base,
+          commit_message: input.commitMessage ?? input.title,
+          actions: files.map(f => {
+            if (f.after === null) return { action: 'delete', file_path: f.path };
+            return { action: f.before === undefined ? 'create' : 'update', file_path: f.path, content: f.after };
+          }),
+        },
+      });
+      const created = await req<{ iid?: number; web_url?: string }>(`${project(input.repository)}/merge_requests`, 'merge_requests.create', {
+        method: 'POST',
+        body: {
+          source_branch: branch,
+          target_branch: base,
+          title: input.title,
+          description: describe(input),
+          remove_source_branch: true,
+          ...(input.labels?.length ? { labels: input.labels.join(',') } : {}),
+        },
+      });
+      return {
+        status: 'opened',
+        files,
+        changeRequest: { repository: input.repository, id: String(created.iid), url: created.web_url ?? '', branch },
+      };
+    },
+    async getChangeRequestState(ref) {
+      const state = (await mr(ref)).state;
+      if (state === 'merged') return 'merged';
+      if (state === 'closed') return 'closed';
+      return 'open';
+    },
+    async getPipelineStatus(ref): Promise<PipelineStatus> {
+      const p = (await mr(ref)).head_pipeline;
+      if (!p) return { state: 'unknown' };
+      return { state: gitlabState(p.status), url: p.web_url, raw: p.status };
+    },
+  };
+}
+
+/** Aggregates check runs (https://docs.github.com/en/rest/checks/runs#list-check-runs-for-a-git-reference). */
+function githubState(runs: Array<{ status?: string; conclusion?: string | null }>): PipelineState {
+  if (runs.length === 0) return 'unknown';
+  if (runs.some(r => ['failure', 'timed_out', 'action_required', 'startup_failure', 'stale'].includes(r.conclusion ?? ''))) return 'failed';
+  if (runs.some(r => r.conclusion === 'cancelled')) return 'canceled';
+  if (runs.some(r => r.status === 'in_progress')) return 'running';
+  if (runs.some(r => r.status !== 'completed')) return 'pending';
+  return 'success';
+}
+
+/**
+ * GitHub provider (REST API, bearer token): contents (https://docs.github.com/en/rest/repos/contents), list commits by
+ * path for the file version (https://docs.github.com/en/rest/commits/commits#list-commits), git data to build one
+ * commit on a new branch — ref, commit, tree, refs (https://docs.github.com/en/rest/git) —, pull request
+ * (https://docs.github.com/en/rest/pulls/pulls), labels (https://docs.github.com/en/rest/issues/labels) and check runs
+ * for the pipeline status. In shadow mode it reads and plans only.
+ */
+export function createGithubGitOpsProvider(
+  options: { apiBaseUrl?: string; token: string; defaultBranch?: string; shadowMode: boolean } & HttpSeams,
+): GcpGitOpsProvider {
+  const http = createGcpHttpClient({ auth: createHeaderAuth(githubHeaders(options.token)), fetch: options.fetch, sleep: options.sleep });
+  const api = trimSlash(options.apiBaseUrl ?? 'https://api.github.com');
+  const repoUrl = (repo: string) => `${api}/repos/${githubRepo(repo)}`;
+  const req = <T>(url: string, operation: string, extra: Partial<Parameters<GcpHttpClient['request']>[0]> = {}) =>
+    http.request<T>({ url, target: 'github', operation, ...extra });
+  const encPath = (p: string) => repoPath(p).split('/').map(encodeURIComponent).join('/');
+  const defaults = new Map<string, Promise<string>>();
+  const defaultBranch = (repo: string) => {
+    if (options.defaultBranch) return Promise.resolve(options.defaultBranch);
+    let hit = defaults.get(repo);
+    if (!hit) {
+      hit = req<{ default_branch?: string }>(repoUrl(repo), 'repos.get').then(r => r.default_branch ?? 'main');
+      defaults.set(repo, hit);
+      hit.catch(() => defaults.delete(repo));
+    }
+    return hit;
+  };
+
+  const readFile = async (repo: string, path: string, ref?: string) => {
+    const f = await orUndefined(
+      req<{ type?: string; content?: string; encoding?: string } | unknown[]>(`${repoUrl(repo)}/contents/${encPath(path)}`, 'contents.get', {
+        query: { ref: ref ?? (await defaultBranch(repo)) },
+      }),
+    );
+    if (!f) return undefined;
+    if (Array.isArray(f) || (f as { type?: string }).type !== 'file') {
+      throw new GcpCoreError('INVALID_REQUEST', `${path} is not a file`);
+    }
+    const file = f as { content?: string; encoding?: string };
+    return file.encoding === 'base64' ? Buffer.from(file.content ?? '', 'base64').toString('utf8') : (file.content ?? '');
+  };
+
+  const pull = (ref: GitOpsChangeRequestRef) =>
+    req<{ state?: string; merged?: boolean; html_url?: string; head?: { sha?: string } }>(
+      `${repoUrl(ref.repository)}/pulls/${encodeURIComponent(ref.id)}`,
+      'pulls.get',
+    );
+
+  return {
+    id: 'github',
+    readFile,
+    async readFileVersion(repo, path, ref) {
+      const at = ref ?? (await defaultBranch(repo));
+      const content = await readFile(repo, path, at);
+      if (content === undefined) return undefined;
+      const commits = await req<Array<{ sha?: string }>>(`${repoUrl(repo)}/commits`, 'commits.list', {
+        query: { path: repoPath(path), sha: at, per_page: 1 },
+      });
+      return { content, commitSha: commits[0]?.sha ?? '' };
+    },
+    async openChangeRequest(input) {
+      const repo = repoUrl(input.repository);
+      const base = input.baseBranch ?? (await defaultBranch(input.repository));
+      const files = await planMutations(input.mutations, p => readFile(input.repository, p, base));
+      if (files.length === 0) return { status: 'no_change', files };
+      if (options.shadowMode) return { status: 'shadow_skip', files };
+      const branch = branchName(input.branch);
+      const existing = await orUndefined(req(`${repo}/git/ref/heads/${branch}`, 'git.refs.get'));
+      if (existing) throw new GcpCoreError('CONFLICT', `Branch ${branch} already exists in ${input.repository}`);
+      const baseRef = await req<{ object?: { sha?: string } }>(`${repo}/git/ref/heads/${branchName(base)}`, 'git.refs.get');
+      const baseSha = baseRef.object?.sha ?? '';
+      const baseCommit = await req<{ tree?: { sha?: string } }>(`${repo}/git/commits/${baseSha}`, 'git.commits.get');
+      const tree = await req<{ sha?: string }>(`${repo}/git/trees`, 'git.trees.create', {
+        method: 'POST',
+        body: {
+          base_tree: baseCommit.tree?.sha,
+          tree: files.map(f =>
+            f.after === null
+              ? { path: f.path, mode: '100644', type: 'blob', sha: null }
+              : { path: f.path, mode: '100644', type: 'blob', content: f.after },
+          ),
+        },
+      });
+      const commit = await req<{ sha?: string }>(`${repo}/git/commits`, 'git.commits.create', {
+        method: 'POST',
+        body: { message: input.commitMessage ?? input.title, tree: tree.sha, parents: [baseSha] },
+      });
+      await req(`${repo}/git/refs`, 'git.refs.create', { method: 'POST', body: { ref: `refs/heads/${branch}`, sha: commit.sha } });
+      const pr = await req<{ number?: number; html_url?: string }>(`${repo}/pulls`, 'pulls.create', {
+        method: 'POST',
+        body: { title: input.title, head: branch, base, body: describe(input) },
+      });
+      if (input.labels?.length) {
+        await req(`${repo}/issues/${pr.number}/labels`, 'issues.labels.add', { method: 'POST', body: { labels: input.labels } });
+      }
+      return {
+        status: 'opened',
+        files,
+        changeRequest: { repository: input.repository, id: String(pr.number), url: pr.html_url ?? '', branch },
+      };
+    },
+    async getChangeRequestState(ref) {
+      const p = await pull(ref);
+      if (p.merged) return 'merged';
+      return p.state === 'closed' ? 'closed' : 'open';
+    },
+    async getPipelineStatus(ref): Promise<PipelineStatus> {
+      const p = await pull(ref);
+      if (!p.head?.sha) return { state: 'unknown' };
+      const runs = await req<{ check_runs?: Array<{ status?: string; conclusion?: string | null }> }>(
+        `${repoUrl(ref.repository)}/commits/${p.head.sha}/check-runs`,
+        'checks.list',
+        { query: { per_page: 100 } },
+      );
+      const list = runs.check_runs ?? [];
+      return { state: githubState(list), url: p.html_url ? `${p.html_url}/checks` : undefined, raw: list.map(r => r.conclusion ?? r.status).join(',') };
+    },
+  };
+}
