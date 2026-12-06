@@ -19,6 +19,12 @@ export interface GcpRequest {
   target: string;
   operation: string;
   origin?: TelemetryOrigin;
+  /**
+   * Retry on 429, 5xx, timeout or network error. Default: only for idempotent methods (GET, PUT, DELETE; RFC 9110
+   * §9.2.2, https://www.rfc-editor.org/rfc/rfc9110#section-9.2.2). A POST opts in only when repeating it is harmless
+   * (a read, or an operation the API documents as idempotent).
+   */
+  retry?: boolean;
   /** `text`: the raw body is returned as a string; `none`: the body is ignored; default `json`. */
   responseType?: 'json' | 'text' | 'none';
 }
@@ -33,7 +39,7 @@ export interface GcpHttpClientOptions {
   auth: GcpAuth;
   fetch?: FetchLike;
   telemetry?: TelemetryRecorder;
-  /** Attempts on 429 and 5xx (default 3), with exponential backoff from `retryBaseMs` (default 250 ms). */
+  /** Attempts of an idempotent call on 429, 5xx and network errors (default 3), with exponential backoff from `retryBaseMs` (default 250 ms). */
   maxAttempts?: number;
   retryBaseMs?: number;
   timeoutMs?: number;
@@ -65,12 +71,14 @@ export function createGcpHttpClient(options: GcpHttpClientOptions): GcpHttpClien
     }
     const headers = await options.auth.getRequestHeaders();
     if (req.body !== undefined) headers['content-type'] = 'application/json';
+    const method = req.method ?? 'GET';
+    const attempts = (req.retry ?? (method !== 'POST' && method !== 'PATCH')) ? maxAttempts : 1;
     for (let attempt = 1; ; attempt++) {
       let res: Awaited<ReturnType<FetchLike>>;
       let text: string;
       try {
         res = await doFetch(url.toString(), {
-          method: req.method ?? 'GET',
+          method,
           headers,
           body: req.body === undefined ? undefined : JSON.stringify(req.body),
           signal: AbortSignal.timeout(timeoutMs),
@@ -81,7 +89,7 @@ export function createGcpHttpClient(options: GcpHttpClientOptions): GcpHttpClien
       } catch (err) {
         // Timeout (AbortSignal.timeout → TimeoutError), abort, or a network failure (undici: TypeError "fetch failed").
         if (!isNetworkError(err)) throw err;
-        if (attempt < maxAttempts) {
+        if (attempt < attempts) {
           await sleep(base * 2 ** (attempt - 1));
           continue;
         }
@@ -111,7 +119,7 @@ export function createGcpHttpClient(options: GcpHttpClientOptions): GcpHttpClien
         });
       }
       const retryable = res.status === 429 || res.status >= 500;
-      if (retryable && attempt < maxAttempts) {
+      if (retryable && attempt < attempts) {
         await sleep(base * 2 ** (attempt - 1));
         continue;
       }

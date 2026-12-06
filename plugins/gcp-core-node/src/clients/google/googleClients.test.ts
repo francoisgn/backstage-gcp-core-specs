@@ -297,6 +297,7 @@ describe('Google BigQuery reader', () => {
       z: null,
     });
     expect(seen[0].body).toEqual({
+      requestId: expect.stringMatching(/^[0-9a-f-]{36}$/),
       query: 'SELECT * FROM t WHERE a = @a AND b = @b AND c = @c AND d = @d AND e = @e AND f = @f',
       useLegacySql: false,
       parameterMode: 'NAMED',

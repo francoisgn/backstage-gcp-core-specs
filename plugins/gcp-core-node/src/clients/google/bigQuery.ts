@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { GcpCoreError } from '@belayline/backstage-plugin-gcp-core-common';
 import type { GcpHttpClient } from '../../auth/http';
 import type { BigQueryParam, BigQueryQuery, BigQueryReader } from '../bigQuery';
@@ -110,7 +111,11 @@ export function createGoogleBigQueryReader(options: {
       let page = await http.request<QueryPage>({
         method: 'POST',
         url: `${BASE}/projects/${pathSegment(projectId, 'projectId')}/queries`,
+        // A read-only query with a requestId is idempotent (QueryRequest.requestId,
+        // https://docs.cloud.google.com/bigquery/docs/reference/rest/v2/jobs/query#QueryRequest), so it may be retried.
+        retry: true,
         body: {
+          requestId: randomUUID(),
           query: q.sql,
           useLegacySql: false,
           parameterMode: 'NAMED',

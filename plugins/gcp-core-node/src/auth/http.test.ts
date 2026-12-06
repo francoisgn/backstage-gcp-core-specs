@@ -138,3 +138,32 @@ describe('createGcpHttpClient response handling', () => {
     await expect(client.request({ url: 'https://x.example.com/', target: 't', operation: 'o', responseType: 'none' })).resolves.toEqual({});
   });
 });
+
+describe('retries are limited to idempotent calls', () => {
+  const counting = (statuses: Array<number | 'net'>) => {
+    let n = 0;
+    const fetch: FetchLike = async () => {
+      const s = statuses[Math.min(n++, statuses.length - 1)];
+      if (s === 'net') throw new TypeError('fetch failed');
+      return response(s, '{}');
+    };
+    return { fetch, calls: () => n };
+  };
+  const client = (fetch: FetchLike) => createGcpHttpClient({ auth: createSimulatedAuth(), fetch, sleep: async () => undefined });
+
+  it('a POST is sent once on a 503 or a network error', async () => {
+    for (const first of [503, 'net'] as const) {
+      const f = counting([first, 200]);
+      await expect(client(f.fetch).request({ method: 'POST', url: 'https://h.example.com/x', body: {}, target: 't', operation: 'o' })).rejects.toBeInstanceOf(GcpCoreError);
+      expect(f.calls()).toBe(1);
+    }
+  });
+
+  it('a POST that opts in, a GET, a PUT and a DELETE are retried', async () => {
+    for (const [method, retry] of [['POST', true], ['GET', undefined], ['PUT', undefined], ['DELETE', undefined]] as const) {
+      const f = counting([503, 200]);
+      await client(f.fetch).request({ method, retry, url: 'https://h.example.com/x', target: 't', operation: 'o' });
+      expect(f.calls()).toBe(2);
+    }
+  });
+});
