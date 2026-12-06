@@ -1,7 +1,7 @@
 /**
  * CSV helpers shared by every admin table of the suite (SUITE §5 "CSV"): all matching rows, delimiter `;` or `,`,
- * and formula-injection protection. A cell that starts with `=`, `+`, `-`, `@`, a tab or a carriage return is
- * prefixed with a single quote, as OWASP recommends: https://owasp.org/www-community/attacks/CSV_Injection
+ * and formula-injection protection. A cell that starts with `=`, `+`, `-`, `@` (also behind leading whitespace or line
+ * breaks), a tab or a line break is prefixed with a single quote; a cell holding `,`, `;` or a tab is always quoted, as OWASP recommends: https://owasp.org/www-community/attacks/CSV_Injection
  * Line endings are CRLF and quoting follows RFC 4180: https://www.rfc-editor.org/rfc/rfc4180
  */
 export type CsvDelimiter = ';' | ',';
@@ -19,7 +19,8 @@ export interface CsvOptions {
   delimiter?: CsvDelimiter;
 }
 
-const FORMULA_PREFIX = /^[=+\-@\t\r]/;
+// A formula start, possibly behind whitespace or line breaks that a spreadsheet trims.
+const FORMULA_PREFIX = /^[\s]*[=+\-@]|^[\t\r\n]/;
 
 /** Formats one value as cell text, neutralising spreadsheet formulas. Quoting is done by the line writer. */
 export function sanitizeCsvCell(value: unknown): string {
@@ -33,8 +34,10 @@ export function sanitizeCsvCell(value: unknown): string {
   return FORMULA_PREFIX.test(text) ? `'${text}` : text;
 }
 
-function quote(cell: string, delimiter: CsvDelimiter): string {
-  return /["\r\n]/.test(cell) || cell.includes(delimiter) ? `"${cell.replace(/"/g, '""')}"` : cell;
+// Both delimiters and the tab are quoted whatever the chosen delimiter: a spreadsheet in another locale may split on
+// them and evaluate the second half.
+function quote(cell: string, _delimiter: CsvDelimiter): string {
+  return /["\r\n,;\t]/.test(cell) ? `"${cell.replace(/"/g, '""')}"` : cell;
 }
 
 function checkDelimiter(delimiter: string): asserts delimiter is CsvDelimiter {

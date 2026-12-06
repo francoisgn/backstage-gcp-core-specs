@@ -59,3 +59,17 @@ describe('toCsv', () => {
     expect(lines).toEqual(['E-mail,Note\r\n', 'a,b\r\n']);
   });
 });
+
+describe('CSV injection through the other delimiter or leading whitespace', () => {
+  it('quotes every cell holding a comma, a semicolon or a tab, whatever the delimiter', () => {
+    const cols = [{ key: 'a', header: 'a' }];
+    expect(toCsv([{ a: 'x;=1+1' }], cols)).toBe('a\r\n"x;=1+1"\r\n');
+    expect(toCsv([{ a: 'x,=1+1' }], cols, { delimiter: ';' })).toBe('a\r\n"x,=1+1"\r\n');
+    expect(toCsv([{ a: 'x\t=1+1' }], cols)).toBe('a\r\n"x\t=1+1"\r\n');
+  });
+
+  it('neutralises a formula behind leading spaces or line breaks', () => {
+    for (const v of [' =1+1', '\n=1+1', ' \t+cmd', '\r\n@SUM(A1)']) expect(sanitizeCsvCell(v).startsWith("'")).toBe(true);
+    expect(sanitizeCsvCell('  plain')).toBe('  plain');
+  });
+});
