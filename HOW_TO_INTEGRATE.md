@@ -56,7 +56,7 @@ Until npm publication (D5), in the adopter's backend and app packages, and the *
 `resolutions`** for every gcp-core package used, directly or transitively (ADR 0004):
 
 ```json
-"@gcp-backstage/backstage-plugin-gcp-core-node": "git+https://github.com/francoisgn/backstage-gcp-core-specs.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-node&commit=<sha>"
+"@gcp-backstage/backstage-plugin-gcp-core-node": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-node&commit=<sha>"
 ```
 
 Use the commit pinned by the suite plugin you install, or the latest commit of `master`.
@@ -112,6 +112,6 @@ for group reads.
 
 Upstream first (SUITE.md §7): anything you had to work around — a missing configuration key, a hard-coded value, a
 wrong step in this playbook, a permission that was not enough — is reported in
-[francoisgn/backstage-gcp-core-specs](https://github.com/francoisgn/backstage-gcp-core-specs/issues/new/choose)
+[gcp-backstage-plugins/backstage-gcp-core](https://github.com/gcp-backstage-plugins/backstage-gcp-core/issues/new/choose)
 (Fork change, bug or feature form) **before** any local patch, public-safe (no company name, project id, host or
 secret). A local patch without an upstream issue is a defect of the integration.

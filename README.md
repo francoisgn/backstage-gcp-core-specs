@@ -2,7 +2,7 @@
 
 ![gcp-core, the shared foundation of the GCP plugin suite for Backstage: one answer to "which Google Cloud projects can this person see or configure?", ADC auth, ITSM, GitOps, shadow writes and audit](docs/assets/banner.png)
 
-[![CI](https://github.com/francoisgn/backstage-gcp-core-specs/actions/workflows/ci.yml/badge.svg)](https://github.com/francoisgn/backstage-gcp-core-specs/actions/workflows/ci.yml)
+[![CI](https://github.com/gcp-backstage-plugins/backstage-gcp-core/actions/workflows/ci.yml/badge.svg)](https://github.com/gcp-backstage-plugins/backstage-gcp-core/actions/workflows/ci.yml)
 ![Backstage](https://img.shields.io/badge/Backstage-1.57.4-9BF0E1?logo=backstage&logoColor=black)
 ![TypeScript](https://img.shields.io/badge/TypeScript-strict-3178C6?logo=typescript&logoColor=white)
 ![Google Cloud](https://img.shields.io/badge/Google_Cloud-ADC%20%2F%20WIF-4285F4?logo=googlecloud&logoColor=white)
@@ -58,10 +58,10 @@ Source: [`docs/diagrams/architecture.json`](docs/diagrams/architecture.json) (Ex
 <!-- harness:begin progress -->
 | Lot | State | Done | Issue / PR |
 |---|---|---|---|
-| LOT-001 — Contracts and simulators | 🔵 in progress | 0/7 | [#1](https://github.com/francoisgn/backstage-gcp-core-specs/issues/1) |
-| LOT-002 — Real Google access and project resolution | 🔵 in progress (1 waiting) | 0/9 | [#2](https://github.com/francoisgn/backstage-gcp-core-specs/issues/2) |
-| LOT-003 — Integrations | 🔵 in progress (1 waiting) | 0/7 | [#3](https://github.com/francoisgn/backstage-gcp-core-specs/issues/3) |
-| LOT-004 — REST, UI kit and adopter kit | 🔴 blocked | 0/3 | [#4](https://github.com/francoisgn/backstage-gcp-core-specs/issues/4) |
+| LOT-001 — Contracts and simulators | 🔵 in progress | 0/7 | [#1](https://github.com/gcp-backstage-plugins/backstage-gcp-core/issues/1) |
+| LOT-002 — Real Google access and project resolution | 🔵 in progress (1 waiting) | 0/9 | [#2](https://github.com/gcp-backstage-plugins/backstage-gcp-core/issues/2) |
+| LOT-003 — Integrations | 🔵 in progress (1 waiting) | 0/7 | [#3](https://github.com/gcp-backstage-plugins/backstage-gcp-core/issues/3) |
+| LOT-004 — REST, UI kit and adopter kit | 🔴 blocked | 0/3 | [#4](https://github.com/gcp-backstage-plugins/backstage-gcp-core/issues/4) |
 <!-- harness:end progress -->
 
 States: ⚪ to do · 🔵 in progress · 🟠 in review · 🔴 blocked · 🟢 shipped.
@@ -74,11 +74,11 @@ to a commit, in the workspace that uses them **and** in the root `resolutions` (
 ```json
 {
   "dependencies": {
-    "@gcp-backstage/backstage-plugin-gcp-core-node": "git+https://github.com/francoisgn/backstage-gcp-core-specs.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-node&commit=<sha>"
+    "@gcp-backstage/backstage-plugin-gcp-core-node": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-node&commit=<sha>"
   },
   "resolutions": {
-    "@gcp-backstage/backstage-plugin-gcp-core-common": "git+https://github.com/francoisgn/backstage-gcp-core-specs.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-common&commit=<sha>",
-    "@gcp-backstage/backstage-plugin-gcp-core-node": "git+https://github.com/francoisgn/backstage-gcp-core-specs.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-node&commit=<sha>"
+    "@gcp-backstage/backstage-plugin-gcp-core-common": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-common&commit=<sha>",
+    "@gcp-backstage/backstage-plugin-gcp-core-node": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-node&commit=<sha>"
   }
 }
 ```
@@ -108,7 +108,8 @@ Working on this repository (Node `^24.15.0 || ^26.13.0`, Yarn from `.yarn/releas
 integration tests):
 
 ```bash
-git clone https://github.com/francoisgn/backstage-gcp-core-specs.git && cd backstage-gcp-core-specs
+git clone git@github.com:gcp-backstage-plugins/backstage-gcp-core.git && cd backstage-gcp-core
+# or over HTTPS: git clone https://github.com/gcp-backstage-plugins/backstage-gcp-core.git
 yarn install --immutable && yarn tsc && yarn lint && yarn build
 bash scripts/with-test-postgres.sh yarn test   # throwaway PostgreSQL 16 cluster for the integration tests
 bash scripts/local-check.sh                    # the same checks as CI
@@ -129,12 +130,12 @@ The shared conventions of the suite live here: [docs/suite/SUITE.md](docs/suite/
 
 | Repository | Plugin | Uses gcp-core |
 |---|---|---|
-| [backstage-gcp-core-specs](https://github.com/francoisgn/backstage-gcp-core-specs) (→ `backstage-gcp-core`) | gcp-core: this foundation | — |
-| [backstage-sub-manager-gca](https://github.com/francoisgn/backstage-sub-manager-gca) | Gemini Code Assist licence manager | `-node`, `-react` |
-| [backstage-sub-manager-looker-core](https://github.com/francoisgn/backstage-sub-manager-looker-core) | Looker (Google Cloud core) admin | `-node`, `-react` |
-| [backstage-gcp-spend-protection](https://github.com/francoisgn/backstage-gcp-spend-protection) | Spend protection | `-node`, `-backend`, `-react` |
-| [backstage-gcp-api-whitelisting](https://github.com/francoisgn/backstage-gcp-api-whitelisting) | API allowlist | `-node`, `-backend`, `-react` |
-| [backstage-apigeeX-explorer](https://github.com/francoisgn/backstage-apigeeX-explorer) | Apigee X explorer | not yet |
+| [backstage-gcp-core](https://github.com/gcp-backstage-plugins/backstage-gcp-core) | gcp-core: this foundation | — |
+| [backstage-gca-license-manager](https://github.com/gcp-backstage-plugins/backstage-gca-license-manager) | Gemini Code Assist licence manager | `-node`, `-react` |
+| [backstage-looker-core-admin](https://github.com/gcp-backstage-plugins/backstage-looker-core-admin) | Looker (Google Cloud core) admin | `-node`, `-react` |
+| [backstage-gcp-spend-protection](https://github.com/gcp-backstage-plugins/backstage-gcp-spend-protection) | Spend protection | `-node`, `-backend`, `-react` |
+| [backstage-gcp-api-allowlist](https://github.com/gcp-backstage-plugins/backstage-gcp-api-allowlist) | API allowlist | `-node`, `-backend`, `-react` |
+| [backstage-apigeeX-explorer](https://github.com/gcp-backstage-plugins/backstage-apigeeX-explorer) | Apigee X explorer | not yet |
 
 ## For coding agents
 

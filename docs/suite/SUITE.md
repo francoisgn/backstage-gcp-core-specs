@@ -12,18 +12,19 @@ Belayline is only the agentic harness the repositories follow (`.harness/`), not
 
 ## 1. The repositories
 
-| Plugin id | Repository (current name → target name) | Role | Depends on |
+| Plugin id | Repository (`gcp-backstage-plugins/…`; former name under `francoisgn/`) | Role | Depends on |
 |---|---|---|---|
-| `gcp-core` | `backstage-gcp-core-specs` → `backstage-gcp-core` | Shared foundation: GCP auth (ADC/WIF), GCP clients, project access resolver, directory, notifications, ITSM, GitOps, audit/CSV/shadow helpers, shared UI | — |
-| `gca-license-manager` | `backstage-sub-manager-gca` → `backstage-gca-license-manager` | Gemini Code Assist named-user licenses | `gcp-core-node`, `gcp-core-react` |
-| `looker-core-admin` | `backstage-sub-manager-looker-core` → `backstage-looker-core-admin` | Looker (Google Cloud core) access, seats, FinOps | `gcp-core-node`, `gcp-core-react` |
-| `gcp-spend-protection` | `backstage-gcp-spend-protection` (unchanged) | Budgets, pacing and growth alerts, reversible caps | `gcp-core-node`, `gcp-core-backend`, `gcp-core-react` |
-| `gcp-api-allowlist` | `backstage-gcp-api-whitelisting` → `backstage-gcp-api-allowlist` | GitOps self-service of GCP APIs | `gcp-core-node`, `gcp-core-backend`, `gcp-core-react` |
-| `apigee-explorer` | `backstage-apigeeX-explorer` (unchanged) | Apigee X explorer (already started, same identity) | none today |
+| `gcp-core` | `backstage-gcp-core` (formerly `backstage-gcp-core-specs`) | Shared foundation: GCP auth (ADC/WIF), GCP clients, project access resolver, directory, notifications, ITSM, GitOps, audit/CSV/shadow helpers, shared UI | — |
+| `gca-license-manager` | `backstage-gca-license-manager` (formerly `backstage-sub-manager-gca`) | Gemini Code Assist named-user licenses | `gcp-core-node`, `gcp-core-react` |
+| `looker-core-admin` | `backstage-looker-core-admin` (formerly `backstage-sub-manager-looker-core`) | Looker (Google Cloud core) access, seats, FinOps | `gcp-core-node`, `gcp-core-react` |
+| `gcp-spend-protection` | `backstage-gcp-spend-protection` | Budgets, pacing and growth alerts, reversible caps | `gcp-core-node`, `gcp-core-backend`, `gcp-core-react` |
+| `gcp-api-allowlist` | `backstage-gcp-api-allowlist` (formerly `backstage-gcp-api-whitelisting`) | GitOps self-service of GCP APIs | `gcp-core-node`, `gcp-core-backend`, `gcp-core-react` |
+| `apigee-explorer` | `backstage-apigeeX-explorer` | Apigee X explorer (already started, same identity) | none today |
 
-Renames, descriptions, topics and the social preview are applied by the operator (the coding session cannot write
-repository settings). GitHub redirects the old URLs. Until the rename, documents link the **current** names; a
-`chore` issue in each repository tracks the switch.
+The repositories were transferred to the `gcp-backstage-plugins` organization and renamed on 2026-12-06; GitHub
+redirects the old URLs. Documents link the new names; the clone URL shown is SSH
+(`git@github.com:gcp-backstage-plugins/<name>.git`), with HTTPS as the alternative. Descriptions, topics and the social
+preview are applied by the operator (the coding session cannot write repository settings).
 
 Standalone Go portal `gcp-gca-lic-mgmt`: kept in maintenance; it is the **behavioural oracle** of
 `gca-license-manager` (its wiki functional specification and its tests are ported as test scenarios, D1). The
@@ -38,7 +39,7 @@ not back-ported to the Go code.
   `-react` (frontend library), `@gcp-backstage/backstage-plugin-scaffolder-backend-module-<id>` (Scaffolder actions).
 - Every package: `"license": "Apache-2.0"`, `backstage.role` set, `backstage.pluginId` set, `publishConfig.access: public`.
 - Until npm publication (D5), a plugin repository consumes `gcp-core` packages through a Yarn 4 git dependency pinned to
-  a commit: `git+https://github.com/francoisgn/backstage-gcp-core-specs.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-node&commit=<sha>`.
+  a commit: `git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-node&commit=<sha>`.
   A bump of that commit is a normal PR.
 
 ## 3. Platform targets

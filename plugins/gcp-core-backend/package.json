@@ -5,7 +5,7 @@
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "https://github.com/francoisgn/backstage-gcp-core-specs",
+    "url": "https://github.com/gcp-backstage-plugins/backstage-gcp-core",
     "directory": "plugins/gcp-core-backend"
   },
   "main": "src/index.ts",

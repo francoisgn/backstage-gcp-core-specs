@@ -10,7 +10,7 @@ a fix is a new commit that consumers pin.
 
 **In private, never in an issue, a PR or a public discussion.**
 
-- [Open a private report](https://github.com/francoisgn/backstage-gcp-core-specs/security/advisories/new) (the
+- [Open a private report](https://github.com/gcp-backstage-plugins/backstage-gcp-core/security/advisories/new) (the
   repository's Security tab, "Report a vulnerability";
   [GitHub docs](https://docs.github.com/en/code-security/security-advisories/guidance-on-reporting-and-writing-information-about-vulnerabilities/privately-reporting-a-security-vulnerability)).
 - Include: the commit, the file concerned, the steps to reproduce, the effect (what an attacker gets), and a fix if

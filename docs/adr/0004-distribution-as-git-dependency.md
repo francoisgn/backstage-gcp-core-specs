@@ -5,7 +5,7 @@
 ## Context
 
 Until npm publication, four sibling repositories consume gcp-core through
-`git+https://github.com/francoisgn/backstage-gcp-core-specs.git#workspace=<package>&commit=<sha>`. Yarn fetches a git
+`git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=<package>&commit=<sha>`. Yarn fetches a git
 dependency by cloning the repository, installing it, then packing the named workspace, which runs its `prepack`
 script ([Git protocol](https://yarnpkg.com/protocol/git), [Lifecycle scripts](https://yarnpkg.com/advanced/lifecycle-scripts)).
 Packing applies `publishConfig` fields and turns `workspace:^` ranges into the semver range of the target version

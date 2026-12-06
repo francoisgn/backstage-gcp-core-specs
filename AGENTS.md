@@ -5,7 +5,7 @@ This repository follows the shared [Belayline](https://github.com/francoisgn/bel
 <!-- harness:end harness -->
 ## This repository
 
-backstage-gcp-core (repository `backstage-gcp-core-specs`, to be renamed `backstage-gcp-core`) is the Apache-2.0 shared
+backstage-gcp-core (repository `gcp-backstage-plugins/backstage-gcp-core`, formerly `francoisgn/backstage-gcp-core-specs`) is the Apache-2.0 shared
 foundation of the GCP plugin suite for Backstage: GCP authentication (ADC/WIF), the "which GCP projects can
 this user view or configure" resolver, ITSM, GitOps, directory, notifications, and the shadow-write, audit, CSV and
 telemetry helpers, as a Backstage **service** (`gcpCoreServiceRef`) plus libraries. Start with [README.md](README.md),
@@ -54,7 +54,7 @@ is general, brought back here.
 
 **Are you in a fork?** Read the owner and name in `git remote get-url origin`, whatever the URL form (HTTPS, SSH,
 proxy); not `gh repo view` alone, which may resolve to the `upstream` remote. If it is
-`francoisgn/backstage-gcp-core-specs` or its future name `francoisgn/backstage-gcp-core` (case does not matter), you
+`gcp-backstage-plugins/backstage-gcp-core` or its former name `francoisgn/backstage-gcp-core-specs` (case does not matter), you
 are in the upstream repository: skip this section. Anything else is a fork (an `upstream` remote pointing there
 confirms it). A repository that merely copied the files without a git relationship counts as a fork too.
 
@@ -67,14 +67,14 @@ behaviour of a package, a template, a step of `HOW_TO_INTEGRATE.md`, a rule in `
 Not for the fork's own customisation (its organization, project ids, internal URLs) unless others need the same thing.
 
 **How to report.**
-1. Search first: `gh issue list -R francoisgn/backstage-gcp-core-specs --state all --search "<keywords>"`. If an
+1. Search first: `gh issue list -R gcp-backstage-plugins/backstage-gcp-core --state all --search "<keywords>"`. If an
    issue already covers it, draft a comment with what the fork does instead of a new issue.
 2. Draft the issue with the sections of the
-   [Fork change](https://github.com/francoisgn/backstage-gcp-core-specs/issues/new?template=fork-change.yml) form:
+   [Fork change](https://github.com/gcp-backstage-plugins/backstage-gcp-core/issues/new?template=fork-change.yml) form:
    the intent, what the fork changed (a commit link if the fork is public, else a short diff excerpt), the failure it
    answers in a real project, and how an adopter would switch it off. Title: `Fork change: <intent in a few words>`.
 3. `Upstream issues: ask`: show the draft to the fork's owner and post it once they agree:
-   `gh issue create -R francoisgn/backstage-gcp-core-specs --title "..." --body-file ...`. Without `gh` or rights,
+   `gh issue create -R gcp-backstage-plugins/backstage-gcp-core --title "..." --body-file ...`. Without `gh` or rights,
    give the owner the form link above with the draft to paste.
 4. Keep it public-safe: no secret, no name of a person, a client or a private project, no internal URL, no real
    project id, folder, service account, group address or hostname. Describe the failure, not the company.
