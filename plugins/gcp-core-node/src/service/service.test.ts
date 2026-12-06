@@ -312,6 +312,25 @@ describe('integrations (LOT-003)', () => {
   });
 });
 
+describe('enumerated keys and header names are checked at start', () => {
+  const build = (gcpCore: object) => createGcpCoreService({ config: new ConfigReader({ gcpCore }), logger: mockServices.logger.mock() });
+  const dir = (http: object) => ({ directory: { mode: 'http', http: { url: 'https://hr.example.com/{email}', token: 't', ...http } } });
+
+  it('an unknown authType refuses to start instead of falling back', () => {
+    expect(() => build({ itsm: { mode: 'jira-dc', jira: { baseUrl: 'https://jira.example.com', projectKey: 'K', token: 't', authType: 'oauth' } } })).toThrow(
+      /gcpCore\.itsm\.jira\.authType must be one of bearer, basic/,
+    );
+    expect(() => build(dir({ authType: 'basic' }))).toThrow(/gcpCore\.directory\.http\.authType must be one of bearer, header, oauth2-client-credentials/);
+  });
+
+  it('headerName must be an HTTP field name (no CR, LF, space or colon)', () => {
+    for (const headerName of ['\r\nX-Api-Key', 'X-Api-Key\r\nX-Evil', 'X Api', 'X:Api', '']) {
+      expect(() => build(dir({ authType: 'header', headerName }))).toThrow(/gcpCore\.directory\.http\.headerName/);
+    }
+    expect(() => build(dir({ authType: 'header', headerName: 'X-Api-Key' }))).not.toThrow();
+  });
+});
+
 describe('configured URLs must be HTTPS', () => {
   const build = (gcpCore: object, nodeEnv = 'production') =>
     createGcpCoreService({ config: new ConfigReader({ gcpCore }), logger: mockServices.logger.mock(), nodeEnv });

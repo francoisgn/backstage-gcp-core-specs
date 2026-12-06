@@ -117,6 +117,13 @@ export interface HttpDirectoryOptions extends HttpSeams {
  */
 export function createHttpDirectoryProvider(options: HttpDirectoryOptions): DirectoryProvider {
   if (!/\{email\}/.test(options.url)) throw new GcpCoreError('CONFIG_INVALID', 'gcpCore.directory.http.url must contain {email}');
+  if (!['bearer', 'header', 'oauth2-client-credentials'].includes(options.authType)) {
+    throw new GcpCoreError('CONFIG_INVALID', 'gcpCore.directory.http.authType must be one of bearer, header, oauth2-client-credentials');
+  }
+  // An HTTP field name is a token (RFC 9110 §5.1): no CR, LF, space or colon can reach the request.
+  if (options.headerName !== undefined && !/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(options.headerName)) {
+    throw new GcpCoreError('CONFIG_INVALID', 'gcpCore.directory.http.headerName must be an HTTP header name');
+  }
   const oauth = options.authType === 'oauth2-client-credentials';
   if (oauth && !options.clientCredentials) {
     throw new GcpCoreError('CONFIG_INVALID', 'gcpCore.directory.http: tokenUrl, clientId and clientSecret are required for oauth2-client-credentials');

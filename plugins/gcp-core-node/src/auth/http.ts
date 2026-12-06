@@ -87,7 +87,8 @@ export function createGcpHttpClient(options: GcpHttpClientOptions): GcpHttpClien
           // Never follow a redirect: fetch would resend custom credential headers and the body to another origin.
           redirect: 'manual',
         });
-        text = res.ok ? await res.text() : '';
+        // An error body is read and dropped (never parsed nor logged): an unread body keeps the connection busy.
+        text = res.ok ? await res.text() : ((await res.text().catch(() => '')), '');
       } catch (err) {
         // Timeout (AbortSignal.timeout → TimeoutError), abort, or a network failure (undici: TypeError "fetch failed").
         if (!isNetworkError(err)) throw err;

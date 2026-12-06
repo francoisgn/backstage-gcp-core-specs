@@ -188,6 +188,12 @@ describe('http directory', () => {
     expect(calls).toBe(2);
   });
 
+  it('refuses an unknown authType or a header name that is not an HTTP token', () => {
+    const url = 'https://hr.example.com/people/{email}';
+    expect(() => createHttpDirectoryProvider({ url, authType: 'basic' as any, token: 't' })).toThrow(/authType/);
+    expect(() => createHttpDirectoryProvider({ url, authType: 'header', headerName: 'X-Key\r\nX-Evil', token: 't' })).toThrow(/headerName/);
+  });
+
   it('refuses a URL without {email}', () => {
     expect(() => createHttpDirectoryProvider({ url: 'https://hr.example.com/people', authType: 'bearer', token: 't' })).toThrow(/\{email\}/);
   });

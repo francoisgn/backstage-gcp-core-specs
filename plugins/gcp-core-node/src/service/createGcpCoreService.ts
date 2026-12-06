@@ -227,6 +227,13 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
     return value;
   };
   const requiredUrl = (key: string) => checkUrl(key, required(key));
+  /** An enumerated key: absent = `fallback`, anything else outside `allowed` = CONFIG_INVALID at start. */
+  const oneOfKey = <T extends string>(key: string, allowed: readonly T[], fallback: T): T => {
+    const v = config.getOptionalString(key);
+    if (v === undefined) return fallback;
+    if (!(allowed as readonly string[]).includes(v)) throw new GcpCoreError('CONFIG_INVALID', `${key} must be one of ${allowed.join(', ')}`);
+    return v as T;
+  };
   const optionalUrl = (key: string) => {
     const v = config.getOptionalString(key);
     return v === undefined ? undefined : checkUrl(key, v);
@@ -237,7 +244,7 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
     if (mode === 'simulated') return createSimulatedItsmHook();
     const k = 'gcpCore.itsm';
     if (mode === 'jira-dc' || mode === 'jira-cloud') {
-      const authType = (config.getOptionalString(`${k}.jira.authType`) ?? (mode === 'jira-cloud' ? 'basic' : 'bearer')) as 'bearer' | 'basic';
+      const authType = oneOfKey(`${k}.jira.authType`, ['bearer', 'basic'] as const, mode === 'jira-cloud' ? 'basic' : 'bearer');
       return createJiraItsmHook({
         ...seams,
         flavor: mode === 'jira-cloud' ? 'cloud' : 'dc',
@@ -301,14 +308,19 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
     if (mode === 'catalog') return createCatalogDirectoryProvider(userSource);
     if (mode === 'http') {
       const h = config.getConfig('gcpCore.directory.http');
-      const authType = (h.getOptionalString('authType') ?? 'bearer') as 'bearer' | 'header' | 'oauth2-client-credentials';
+      const authType = oneOfKey('gcpCore.directory.http.authType', ['bearer', 'header', 'oauth2-client-credentials'] as const, 'bearer');
+      const headerName = h.getOptionalString('headerName');
+      // An HTTP field name is a token (RFC 9110 §5.1, https://www.rfc-editor.org/rfc/rfc9110#section-5.1).
+      if (headerName !== undefined && !/^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/.test(headerName)) {
+        throw new GcpCoreError('CONFIG_INVALID', 'gcpCore.directory.http.headerName must be an HTTP header name');
+      }
       const fields = h.getOptionalConfig('fields');
       const manager = h.getOptionalConfig('managerLookup');
       return createHttpDirectoryProvider({
         ...seams,
         url: requiredUrl('gcpCore.directory.http.url'),
         authType,
-        headerName: h.getOptionalString('headerName'),
+        headerName,
         token: authType === 'oauth2-client-credentials' ? undefined : required('gcpCore.directory.http.token'),
         clientCredentials:
           authType === 'oauth2-client-credentials'

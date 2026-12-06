@@ -161,6 +161,15 @@ describe('retries are limited to idempotent calls', () => {
     }
   });
 
+  it('reads (drains) the body of every error response so the connection can be reused', async () => {
+    const text = jest.fn(async () => 'error page');
+    const fetch: FetchLike = async () => ({ status: 503, ok: false, text });
+    await expect(client(fetch).request({ url: 'https://h.example.com/x', target: 't', operation: 'o' })).rejects.toMatchObject({ code: 'UPSTREAM_UNAVAILABLE' });
+    expect(text).toHaveBeenCalledTimes(3);
+    const broken: FetchLike = async () => ({ status: 404, ok: false, text: async () => Promise.reject(new Error('reset')) });
+    await expect(client(broken).request({ url: 'https://h.example.com/x', target: 't', operation: 'o' })).rejects.toMatchObject({ code: 'NOT_FOUND' });
+  });
+
   it('a POST that opts in, a GET, a PUT and a DELETE are retried', async () => {
     for (const [method, retry] of [['POST', true], ['GET', undefined], ['PUT', undefined], ['DELETE', undefined]] as const) {
       const f = counting([503, 200]);
