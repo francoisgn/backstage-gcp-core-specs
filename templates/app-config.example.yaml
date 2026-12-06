@@ -14,6 +14,14 @@ gcpCore:
   scopeFolders: [] # e.g. ["folders/<folder-id>"]
   clients:
     mode: google # google (Application Default Credentials) | simulated
+    bigQuery:
+      # Safety cap per query (bytes billed, decimal string); a query above it fails without charge.
+      maximumBytesBilled: "100000000000"
+  # Project inventory: Resource Manager v3 in google mode (roles/browser on the scope), the fixture when simulated.
+  inventory:
+    projectQuery: state:ACTIVE
+    environmentLabel: env # project label read as the environment
+    cacheTtlSeconds: 900
   accessResolver:
     mode: composite # gcp-iam | cloud-identity-group | backstage-catalog | composite | simulated
     compositeOf: [gcp-iam, backstage-catalog]
@@ -24,13 +32,21 @@ gcpCore:
       readRoles: [roles/viewer, roles/browser]
       configureRoles: [roles/editor, roles/serviceusage.serviceUsageAdmin]
       platformAdminGroups: [gcp-platform-admins@example.com]
-    groupPattern:
-      enabled: false
+      expandGroups: true # read the user's groups transitively from Cloud Identity
+    groupPattern: # used by the cloud-identity-group mode
+      enabled: false # false switches the naming patterns off; mappings still apply
       configurePattern: gcp-{project}-admins@example.com
       readPattern: gcp-{project}-viewers@example.com
+      mappings:
+        - group: payments-leads@example.com
+          level: configure # read | configure | admin
+          projects: [<project-id>]
+          folders: [folders/<folder-id>]
+      expandGroups: true
     catalog:
       annotation: gcp.cloud.google.com/project-id
       ownerLevel: configure
+      othersLevel: none # none | read
     simulated:
       adminPrincipals: [platform-admins@example.com]
       everyoneReads: true

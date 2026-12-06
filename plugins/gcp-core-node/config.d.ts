@@ -12,6 +12,19 @@ export interface Config {
     clients?: {
       /** `google` (ADC) or `simulated` (default). */
       mode?: 'google' | 'simulated';
+      bigQuery?: {
+        /** Default `maximumBytesBilled` of every query that sets none (decimal bytes, e.g. "100000000000"). */
+        maximumBytesBilled?: string;
+      };
+    };
+    /** Project inventory (Resource Manager v3 in `google` mode, the simulated fixture otherwise). */
+    inventory?: {
+      /** `projects.search` query; default `state:ACTIVE`. */
+      projectQuery?: string;
+      /** Project label read as the environment; default `env`. */
+      environmentLabel?: string;
+      /** Default 900. */
+      cacheTtlSeconds?: number;
     };
     accessResolver?: {
       mode?: 'gcp-iam' | 'cloud-identity-group' | 'backstage-catalog' | 'composite' | 'simulated';
@@ -25,18 +38,32 @@ export interface Config {
         readRoles?: string[];
         configureRoles?: string[];
         platformAdminGroups?: string[];
+        /** Expand the user's groups transitively through Cloud Identity (default true). */
+        expandGroups?: boolean;
       };
       groupPattern?: {
+        /** Default true; false switches the naming patterns off (explicit `mappings` still apply). */
         enabled?: boolean;
         /** e.g. `gcp-{project}-admins@example.com`. */
         configurePattern?: string;
         readPattern?: string;
+        /** Explicit grants: a group gets a level on projects and on every project under folders. */
+        mappings?: Array<{
+          group: string;
+          level: 'read' | 'configure' | 'admin';
+          projects?: string[];
+          folders?: string[];
+        }>;
+        /** Read the user's groups transitively from Cloud Identity (default true). */
+        expandGroups?: boolean;
       };
       catalog?: {
         /** Default `gcp.cloud.google.com/project-id`. */
         annotation?: string;
         /** Level granted to the owner group of the entity; default `configure`. */
         ownerLevel?: 'read' | 'configure' | 'admin';
+        /** Level of everyone else on annotated projects; default `none`. */
+        othersLevel?: 'none' | 'read';
       };
       simulated?: {
         adminPrincipals?: string[];

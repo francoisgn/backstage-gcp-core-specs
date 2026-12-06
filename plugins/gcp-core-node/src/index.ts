@@ -22,3 +22,4 @@ export * from './clients';
 export * from './helpers';
 export * from './identity';
 export * from './service';
+export * from './inventory';

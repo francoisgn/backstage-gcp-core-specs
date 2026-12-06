@@ -9,6 +9,7 @@ import {
   readGcpCoreSettings,
 } from './index';
 import { resolverFromLister } from '../projects';
+import { catalogServiceMock } from '@backstage/plugin-catalog-node/testUtils';
 
 describe('readGcpCoreSettings', () => {
   it('defaults to simulators, shadow mode on, 300 s cache', () => {
@@ -122,5 +123,88 @@ describe('gcpCoreServiceRef', () => {
     const itsm = { id: 'custom', recordEvent: async () => ({ status: 'recorded' as const, ticketKey: 'X-1' }) };
     const seen = await capture([gcpCoreServiceFactory({ overrides: { itsm } })]);
     expect(seen[0].itsm.id).toBe('custom');
+  });
+});
+
+describe('real modes (LOT-002)', () => {
+  const build = (gcpCore: object) => createGcpCoreService({ config: new ConfigReader({ gcpCore }), logger: mockServices.logger.mock() });
+
+  it('google clients mode builds the REST clients and the Resource Manager inventory without any network call', () => {
+    const core = build({ clients: { mode: 'google' }, quotaProject: 'QUOTA_PROJECT' });
+    expect(core.auth.mode).toBe('adc');
+    expect(core.inventory.id).toBe('resource-manager');
+    expect(typeof core.clients.bigQuery.query).toBe('function');
+  });
+
+  it('gcp-iam needs a search scope', () => {
+    expect(() => build({ accessResolver: { mode: 'gcp-iam' } })).toThrow(/searchScope is required/);
+    expect(build({ accessResolver: { mode: 'gcp-iam', gcpIam: { searchScope: 'organizations/ORG_ID' } } }).projects.id).toContain('gcp-iam');
+  });
+
+  it('cloud-identity-group reads patterns and mappings from config', async () => {
+    const core = build({
+      accessResolver: {
+        mode: 'cloud-identity-group',
+        groupPattern: {
+          configurePattern: 'gcp-{project}-admins@example.com',
+          mappings: [{ group: 'readers@example.com', level: 'read', folders: ['folders/1000'] }],
+        },
+      },
+    });
+    const out = await core.projects.listUserProjects('u@example.com', ['gcp-demo-search-dev-admins@example.com', 'readers@example.com']);
+    expect(out).toHaveLength(6);
+    expect(out.find(p => p.projectId === 'demo-search-dev')!.accessLevel).toBe('configure');
+  });
+
+  it('groupPattern.enabled false switches the patterns off but keeps the mappings', async () => {
+    const core = build({
+      accessResolver: {
+        mode: 'cloud-identity-group',
+        groupPattern: {
+          enabled: false,
+          configurePattern: 'gcp-{project}-admins@example.com',
+          mappings: [{ group: 'readers@example.com', level: 'read', projects: ['demo-search-dev'] }],
+        },
+      },
+    });
+    const out = await core.projects.listUserProjects('u@example.com', ['gcp-demo-search-dev-admins@example.com', 'readers@example.com']);
+    expect(out.map(p => [p.projectId, p.accessLevel])).toEqual([['demo-search-dev', 'read']]);
+  });
+
+  it('a composite of real and simulated resolvers is built from config', () => {
+    const core = build({ accessResolver: { mode: 'composite', compositeOf: ['backstage-catalog', 'simulated'] } });
+    expect(core.projects.id).toContain('composite');
+  });
+
+  it('backstage-catalog reads the catalog attached by the first plugin', async () => {
+    const seen: GcpCoreService[] = [];
+    await startTestBackend({
+      features: [
+        mockServices.rootConfig.factory({ data: { gcpCore: { accessResolver: { mode: 'backstage-catalog' } } } }),
+        catalogServiceMock.factory({
+          entities: [
+            {
+              apiVersion: 'backstage.io/v1alpha1',
+              kind: 'Component',
+              metadata: { name: 'pay', annotations: { 'gcp.cloud.google.com/project-id': 'demo-payments-dev' } },
+              spec: { owner: 'team-payments', type: 'service', lifecycle: 'production' },
+            },
+          ],
+        }),
+        createBackendPlugin({
+          pluginId: 'one',
+          register(env) {
+            env.registerInit({ deps: { gcpCore: gcpCoreServiceRef }, async init({ gcpCore }) { seen.push(gcpCore); } });
+          },
+        }),
+      ],
+    });
+    const out = await seen[0].projects.listUserProjects('dev@example.com', ['group:default/team-payments']);
+    expect(out.map(p => [p.projectId, p.accessLevel, p.displayName])).toEqual([['demo-payments-dev', 'configure', 'Payments (dev)']]);
+  });
+
+  it('without an attached catalog the catalog resolver is UPSTREAM_UNAVAILABLE', async () => {
+    const core = build({ accessResolver: { mode: 'backstage-catalog' } });
+    await expect(core.projects.listUserProjects('u@example.com', ['group:default/x'])).rejects.toMatchObject({ code: 'UPSTREAM_UNAVAILABLE' });
   });
 });

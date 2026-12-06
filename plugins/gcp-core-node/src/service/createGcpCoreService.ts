@@ -4,6 +4,10 @@ import { GcpCoreError } from '@belayline/backstage-plugin-gcp-core-common';
 import { createAdcAuth, createSimulatedAuth } from '../auth/adc';
 import { createGcpHttpClient } from '../auth/http';
 import {
+  createGoogleBigQueryReader,
+  createGoogleCloudAssetClient,
+  createGoogleCloudIdentityGroupsClient,
+  createGoogleServiceUsageClient,
   createSimulatedBigQueryReader,
   createSimulatedCloudAssetClient,
   createSimulatedCloudIdentityGroupsClient,
@@ -13,8 +17,14 @@ import { createSimulatedDirectoryProvider } from '../directory';
 import { createSimulatedGitOpsProvider } from '../gitops';
 import { createLogItsmHook, createSimulatedItsmHook, GcpItsmHook } from '../itsm';
 import { createLogNotificationProvider, createSimulatedNotificationProvider, NotificationProvider } from '../notify';
+import { createResourceManagerInventory, createSimulatedInventory } from '../inventory';
 import {
+  CatalogProjectSource,
+  createBackstageCatalogResolver,
   createCachedProjectAccessResolver,
+  createCloudIdentityGroupResolver,
+  createDeferredCatalogSource,
+  createGcpIamResolver,
   createCompositeProjectAccessResolver,
   createScopedProjectAccessResolver,
   createScopeGuard,
@@ -37,9 +47,14 @@ export interface CreateGcpCoreServiceOptions {
 const notYet = (what: string): never => {
   throw new GcpCoreError(
     'CONFIG_INVALID',
-    `${what} is not available in this version of gcp-core yet (LOT-002); use "simulated" or provide an override`,
+    `${what} is not available in this version of gcp-core yet (LOT-003); use "simulated" or provide an override`,
   );
 };
+
+/** Lets the plugin-scoped factory hand its catalog client to the root-context service (see `gcpCoreServiceRef`). */
+export const catalogAttachers = new WeakMap<GcpCoreService, (source: CatalogProjectSource) => void>();
+
+const levelKey = (c: Config, key: string) => c.getOptionalString(key) as 'read' | 'configure' | 'admin' | undefined;
 
 /** Builds the service from `gcpCore` configuration (the default factory of `gcpCoreServiceRef` calls this). */
 export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpCoreService {
@@ -58,17 +73,78 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
   const clients: GcpCoreService['clients'] = {
     cloudIdentityGroups:
       o.clients?.cloudIdentityGroups ??
-      (simulatedClients ? createSimulatedCloudIdentityGroupsClient() : notYet('clients.mode "google"')),
-    serviceUsage: o.clients?.serviceUsage ?? (simulatedClients ? createSimulatedServiceUsageClient() : notYet('clients.mode "google"')),
-    cloudAsset: o.clients?.cloudAsset ?? (simulatedClients ? createSimulatedCloudAssetClient() : notYet('clients.mode "google"')),
-    bigQuery: o.clients?.bigQuery ?? (simulatedClients ? createSimulatedBigQueryReader() : notYet('clients.mode "google"')),
+      (simulatedClients ? createSimulatedCloudIdentityGroupsClient() : createGoogleCloudIdentityGroupsClient({ http })),
+    serviceUsage: o.clients?.serviceUsage ?? (simulatedClients ? createSimulatedServiceUsageClient() : createGoogleServiceUsageClient({ http })),
+    cloudAsset: o.clients?.cloudAsset ?? (simulatedClients ? createSimulatedCloudAssetClient() : createGoogleCloudAssetClient({ http })),
+    bigQuery:
+      o.clients?.bigQuery ??
+      (simulatedClients
+        ? createSimulatedBigQueryReader()
+        : createGoogleBigQueryReader({
+            http,
+            defaultProjectId: settings.quotaProject,
+            defaultMaximumBytesBilled: config.getOptionalString('gcpCore.clients.bigQuery.maximumBytesBilled'),
+          })),
   };
+  const inventory =
+    o.inventory ??
+    (simulatedClients
+      ? createSimulatedInventory()
+      : createResourceManagerInventory({
+          http,
+          projectQuery: config.getOptionalString('gcpCore.inventory.projectQuery'),
+          environmentLabel: config.getOptionalString('gcpCore.inventory.environmentLabel'),
+          ttlSeconds: config.getOptionalNumber('gcpCore.inventory.cacheTtlSeconds'),
+        }));
+  const deferredCatalog = createDeferredCatalogSource();
+  const catalogSource = o.catalog ?? deferredCatalog;
+  const ar = config.getOptionalConfig('gcpCore.accessResolver');
 
   const resolverFor = (mode: string): GcpProjectAccessResolver => {
     if (mode === 'simulated') {
       return createSimulatedProjectAccessResolver({
         adminPrincipals: config.getOptionalStringArray('gcpCore.accessResolver.simulated.adminPrincipals'),
         everyoneReads: config.getOptionalBoolean('gcpCore.accessResolver.simulated.everyoneReads'),
+      });
+    }
+    if (mode === 'gcp-iam') {
+      const searchScope = ar?.getOptionalString('gcpIam.searchScope');
+      if (!searchScope) {
+        throw new GcpCoreError('CONFIG_INVALID', 'gcpCore.accessResolver.gcpIam.searchScope is required (organizations/<n> or folders/<n>)');
+      }
+      return createGcpIamResolver({
+        cloudAsset: clients.cloudAsset,
+        inventory,
+        groups: ar?.getOptionalBoolean('gcpIam.expandGroups') === false ? undefined : clients.cloudIdentityGroups,
+        searchScope,
+        readRoles: ar?.getOptionalStringArray('gcpIam.readRoles'),
+        configureRoles: ar?.getOptionalStringArray('gcpIam.configureRoles'),
+        platformAdminGroups: ar?.getOptionalStringArray('gcpIam.platformAdminGroups'),
+      });
+    }
+    if (mode === 'cloud-identity-group') {
+      const gp = ar?.getOptionalConfig('groupPattern');
+      return createCloudIdentityGroupResolver({
+        inventory,
+        groups: gp?.getOptionalBoolean('expandGroups') === false ? undefined : clients.cloudIdentityGroups,
+        // `enabled: false` switches the naming patterns off; explicit mappings still apply.
+        configurePattern: gp?.getOptionalBoolean('enabled') === false ? undefined : gp?.getOptionalString('configurePattern'),
+        readPattern: gp?.getOptionalBoolean('enabled') === false ? undefined : gp?.getOptionalString('readPattern'),
+        mappings: (gp?.getOptionalConfigArray('mappings') ?? []).map(m => ({
+          group: m.getString('group'),
+          level: levelKey(m, 'level') ?? 'read',
+          projects: m.getOptionalStringArray('projects'),
+          folders: m.getOptionalStringArray('folders'),
+        })),
+      });
+    }
+    if (mode === 'backstage-catalog') {
+      return createBackstageCatalogResolver({
+        catalog: catalogSource,
+        inventory,
+        annotation: ar?.getOptionalString('catalog.annotation'),
+        ownerLevel: levelKey(ar!, 'catalog.ownerLevel'),
+        othersLevel: ar?.getOptionalString('catalog.othersLevel') as 'none' | 'read' | undefined,
       });
     }
     return notYet(`accessResolver mode "${mode}"`);
@@ -115,6 +191,9 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
     directory: directory.id,
     notifications: notifications.id,
     auth: auth.mode,
+    inventory: inventory.id,
   });
-  return { settings, auth, http, projects, scope, itsm, gitops, directory, notifications, clients };
+  const service: GcpCoreService = { settings, auth, http, projects, scope, inventory, itsm, gitops, directory, notifications, clients };
+  if (!o.catalog) catalogAttachers.set(service, source => deferredCatalog.attach(source));
+  return service;
 }

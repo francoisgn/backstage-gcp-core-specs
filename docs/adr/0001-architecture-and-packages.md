@@ -52,6 +52,7 @@ Every runtime dependency beyond `@backstage/*` is justified here; a new one need
 | `knex` | `-node` | Types and query builder of the `coreServices.database` client (Backstage's database service returns a Knex instance, [Database service](https://backstage.io/docs/backend-system/core-services/database)) for the audit, telemetry and advisory-lock helpers |
 | `zod` | `-common`, `-node`, `-backend` | Validation of every API payload (SUITE.md §3) |
 | `express`, `express-promise-router` | `-backend` | The router mounted on `coreServices.httpRouter` |
+| `@backstage/catalog-client` | `-node` | `CATALOG_FILTER_EXISTS` for the catalog query of the `backstage-catalog` resolver; part of the Backstage release already in the tree (no new third-party code) |
 | `@backstage/plugin-catalog-node` | `-node`, `-backend` | `catalogServiceRef` for the user identity resolver and the `backstage-catalog` access resolver |
 
 Later lots will add, each with its amendment: an SMTP client for the `smtp` notification provider (LOT-003).

@@ -33,6 +33,17 @@ Copy the `gcpCore` block of [`templates/app-config.example.yaml`](templates/app-
 adopter's `app-config.production.yaml` (GitOps). Keep `shadowMode: true` for the first period. Set every `mode`
 explicitly: in production a missing mode stops the backend at start (ADR 0005). Secrets go in environment variables.
 
+Choosing `accessResolver.mode` (one, or several in `composite`: a project gets the highest level any of them gives):
+
+| Mode | Levels come from | Needs |
+|---|---|---|
+| `gcp-iam` | IAM bindings of the user and their groups on projects, ancestor folders and the organization (`gcpIam.readRoles`, `configureRoles`; `platformAdminGroups` = `admin` everywhere; conditional bindings are ignored) | `gcpIam.searchScope`, Cloud Asset viewer and browser on it |
+| `cloud-identity-group` | Group naming (`groupPattern.configurePattern` / `readPattern`, `{project}` = project id) and explicit `groupPattern.mappings` (projects or folders) | browser on the scope; Cloud Identity group reads when `expandGroups` is true |
+| `backstage-catalog` | `spec.owner` of entities annotated `gcp.cloud.google.com/project-id` (several ids: comma-separated) gets `catalog.ownerLevel`; others get `catalog.othersLevel` (default `none`) | catalog ownership kept up to date |
+
+With `clients.mode: google` the project inventory is read from Resource Manager (`inventory.*`); a project the
+backend identity cannot see is never listed.
+
 Stop and ask: the perimeter (`scopeFolders`, `scopeProjects`), the access rule (`accessResolver`), the quota project.
 
 ## 3. Install the packages

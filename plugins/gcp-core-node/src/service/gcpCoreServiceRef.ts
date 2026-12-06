@@ -1,6 +1,21 @@
 import { coreServices, createServiceFactory, createServiceRef } from '@backstage/backend-plugin-api';
-import { createGcpCoreService } from './createGcpCoreService';
+import { catalogServiceRef } from '@backstage/plugin-catalog-node';
+import { createCatalogServiceProjectSource } from '../projects/catalogSource';
+import { catalogAttachers, createGcpCoreService } from './createGcpCoreService';
 import type { GcpCoreService } from './types';
+
+const pluginDeps = {
+  config: coreServices.rootConfig,
+  rootLogger: coreServices.rootLogger,
+  catalog: catalogServiceRef,
+  auth: coreServices.auth,
+};
+
+/** Per plugin: hands the first plugin's catalog client to the shared service (for the `backstage-catalog` resolver). */
+function attachCatalog(deps: { catalog: typeof catalogServiceRef.T; auth: typeof coreServices.auth.T }, core: GcpCoreService) {
+  catalogAttachers.get(core)?.(createCatalogServiceProjectSource(deps));
+  return core;
+}
 
 /**
  * The gcp-core service (ADR 0003: a service, not a plugin). Inject it in any backend plugin or module:
@@ -19,13 +34,11 @@ export const gcpCoreServiceRef = createServiceRef<GcpCoreService>({
   defaultFactory: async service =>
     createServiceFactory({
       service,
-      deps: { config: coreServices.rootConfig, rootLogger: coreServices.rootLogger },
+      deps: pluginDeps,
       createRootContext({ config, rootLogger }) {
         return createGcpCoreService({ config, logger: rootLogger.child({ service: 'gcp-core' }) });
       },
-      factory(_deps, core) {
-        return core;
-      },
+      factory: attachCatalog,
     }),
 });
 
@@ -33,7 +46,7 @@ export const gcpCoreServiceRef = createServiceRef<GcpCoreService>({
 export function gcpCoreServiceFactory(options: Pick<Parameters<typeof createGcpCoreService>[0], 'overrides'> = {}) {
   return createServiceFactory({
     service: gcpCoreServiceRef,
-    deps: { config: coreServices.rootConfig, rootLogger: coreServices.rootLogger },
+    deps: pluginDeps,
     createRootContext({ config, rootLogger }) {
       return createGcpCoreService({
         config,
@@ -41,8 +54,6 @@ export function gcpCoreServiceFactory(options: Pick<Parameters<typeof createGcpC
         overrides: options.overrides,
       });
     },
-    factory(_deps, core) {
-      return core;
-    },
+    factory: attachCatalog,
   });
 }

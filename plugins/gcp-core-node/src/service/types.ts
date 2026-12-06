@@ -5,7 +5,8 @@ import type { DirectoryProvider } from '../directory';
 import type { GcpGitOpsProvider } from '../gitops';
 import type { GcpItsmHook } from '../itsm';
 import type { NotificationProvider } from '../notify';
-import type { GcpProjectAccessResolver, ScopeGuard } from '../projects';
+import type { ProjectInventory } from '../inventory';
+import type { CatalogProjectSource, GcpProjectAccessResolver, ScopeGuard } from '../projects';
 import type { GcpCoreSettings } from './config';
 
 /**
@@ -20,6 +21,8 @@ export interface GcpCoreService {
   /** Cached, scope-guarded project access resolver. */
   readonly projects: GcpProjectAccessResolver;
   readonly scope: ScopeGuard;
+  /** Every project gcp-core can see (Resource Manager in `google` mode), with folder ancestry; not access-filtered. */
+  readonly inventory: ProjectInventory;
   readonly itsm: GcpItsmHook;
   readonly gitops: GcpGitOpsProvider;
   readonly directory: DirectoryProvider;
@@ -34,7 +37,9 @@ export interface GcpCoreService {
 
 /** Parts an adopter may replace (see `createGcpCoreService`); a replaced resolver is still cached and scoped. */
 export type GcpCoreOverrides = Partial<
-  Pick<GcpCoreService, 'auth' | 'itsm' | 'gitops' | 'directory' | 'notifications' | 'projects'> & {
+  Pick<GcpCoreService, 'auth' | 'itsm' | 'gitops' | 'directory' | 'notifications' | 'projects' | 'inventory'> & {
     clients: Partial<GcpCoreService['clients']>;
+    /** Source of annotated entities for the `backstage-catalog` resolver (default: the catalog service). */
+    catalog: CatalogProjectSource;
   }
 >;
