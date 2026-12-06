@@ -59,6 +59,27 @@ describe('Backstage notifications', () => {
     });
   });
 
+  it('an e-mail claimed by several User entities reaches none of them (counted unmatched)', async () => {
+    const sent: any[] = [];
+    const p = createBackstageNotificationProvider({
+      sink: () => ({ send: async o => void sent.push(o) }),
+      users: {
+        findUsersByEmail: async () => [
+          { metadata: { name: 'alice' }, spec: { profile: { email: 'alice@example.com' } } },
+          { metadata: { name: 'impostor' }, spec: { profile: { email: 'Alice@Example.com' } } },
+          { metadata: { name: 'bob' }, spec: { profile: { email: 'bob@example.com' } } },
+          { metadata: { name: 'stray' }, spec: { profile: { email: 'not-asked@example.com' } } },
+        ],
+      },
+    });
+    expect(await p.send({ ...msg, to: ['alice@example.com', 'bob@example.com'], cc: [] })).toEqual({
+      status: 'sent',
+      provider: 'backstage-notifications',
+      unmatchedRecipients: 1,
+    });
+    expect(sent[0].recipients.entityRef).toEqual(['user:default/bob']);
+  });
+
   it('is failed before the sink is attached, skipped when nobody is in the catalog', async () => {
     expect((await createBackstageNotificationProvider({ sink: () => undefined, users }).send(msg)).status).toBe('failed');
     const p = createBackstageNotificationProvider({ sink: () => ({ send: async () => {} }), users });

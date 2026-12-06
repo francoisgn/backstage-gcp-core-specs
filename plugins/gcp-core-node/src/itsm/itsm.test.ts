@@ -22,6 +22,13 @@ describe('ITSM hooks', () => {
     });
   });
 
+  it('log mode redacts and flattens the fields it logs', async () => {
+    const logger = mockServices.logger.mock();
+    await createLogItsmHook(logger).recordEvent({ ...input, actorEmail: 'a@example.com\nFAKE', projectId: 'p password=hunter2', action: 'x\r\ny' });
+    const fields = (logger.info as jest.Mock).mock.calls[0][1];
+    expect(JSON.stringify(fields)).not.toMatch(/hunter2|\\n|\\r/);
+  });
+
   it('simulated mode numbers tickets deterministically', async () => {
     const hook = createSimulatedItsmHook();
     expect(await hook.recordEvent(input)).toEqual({

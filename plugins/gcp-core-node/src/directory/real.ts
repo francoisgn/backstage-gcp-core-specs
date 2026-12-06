@@ -208,7 +208,8 @@ export interface CatalogUser {
 /**
  * `catalog` directory: User entities by `spec.profile.email`
  * (https://backstage.io/docs/features/software-catalog/descriptor-format#kind-user). A user present in the catalog is
- * active (the catalog has no lifecycle flag); `metadata.labels` become attributes; no manager.
+ * active (the catalog has no lifecycle flag); `metadata.labels` become attributes; no manager. An e-mail claimed by
+ * several entities is not resolved. Trust: whoever can register a User entity controls what it claims (HOW_TO_INTEGRATE.md).
  */
 export function createCatalogDirectoryProvider(source: { findUsersByEmail(emails: string[]): Promise<CatalogUser[]> }): DirectoryProvider {
   const toAccount = (u: CatalogUser): DirectoryAccount | undefined => {
@@ -225,10 +226,16 @@ export function createCatalogDirectoryProvider(source: { findUsersByEmail(emails
     const wanted = new Set(emails.map(normalizeEmail));
     const out = new Map<string, DirectoryAccount>();
     if (!wanted.size) return out;
+    // An e-mail claimed by several User entities is ambiguous: whoever can register a User could claim anyone's
+    // e-mail, so none of them is taken (the person is unknown).
+    const ambiguous = new Set<string>();
     for (const u of await source.findUsersByEmail([...wanted])) {
       const a = toAccount(u);
-      if (a && wanted.has(a.email) && !out.has(a.email)) out.set(a.email, a);
+      if (!a || !wanted.has(a.email)) continue;
+      if (out.has(a.email)) ambiguous.add(a.email);
+      else out.set(a.email, a);
     }
+    for (const e of ambiguous) out.delete(e);
     return new Map([...out.entries()].sort(([a], [b]) => a.localeCompare(b)));
   };
   return {

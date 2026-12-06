@@ -1,5 +1,6 @@
 import type { LoggerService } from '@backstage/backend-plugin-api';
 import type { ItsmRecordInput, ItsmRecordResult } from '@gcp-backstage/backstage-plugin-gcp-core-common';
+import { logField } from '../helpers/logField';
 
 /** Optional ticket recording of changes (spec §3.2). An implementation never throws: it returns `failed`. */
 export interface GcpItsmHook {
@@ -7,16 +8,16 @@ export interface GcpItsmHook {
   recordEvent(input: ItsmRecordInput): Promise<ItsmRecordResult>;
 }
 
-/** `log` mode: writes one structured line (no details payload) and records nothing externally. */
+/** `log` mode: writes one structured line (no details payload; fields redacted, one line) and records nothing externally. */
 export function createLogItsmHook(logger: LoggerService): GcpItsmHook {
   return {
     id: 'log',
     async recordEvent(input) {
       logger.info('ITSM event (log mode, no ticket)', {
-        plugin: input.plugin,
-        action: input.action,
-        actor: input.actorEmail,
-        projectId: input.projectId,
+        plugin: logField(input.plugin),
+        action: logField(input.action),
+        actor: logField(input.actorEmail),
+        projectId: logField(input.projectId),
       });
       return { status: 'skipped' };
     },

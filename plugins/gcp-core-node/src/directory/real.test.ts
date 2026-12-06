@@ -216,6 +216,17 @@ describe('catalog directory', () => {
     expect((await d.getAccounts(['bob@example.com'])).size).toBe(0);
   });
 
+  it('an e-mail claimed by several User entities is not resolved (unknown), never the first one', async () => {
+    const d = createCatalogDirectoryProvider({
+      findUsersByEmail: async () => [
+        { metadata: { name: 'alice' }, spec: { profile: { email: 'alice@example.com' } } },
+        { metadata: { name: 'impostor' }, spec: { profile: { email: 'ALICE@example.com' } } },
+      ],
+    });
+    expect(await d.getAccount('alice@example.com')).toBeUndefined();
+    expect(await d.getActivity('alice@example.com')).toBe('unknown');
+  });
+
   it('a catalog outage is unknown for getActivity (never inactive) and an error for getAccount', async () => {
     const d = createCatalogDirectoryProvider({ findUsersByEmail: async () => Promise.reject(new Error('catalog down')) });
     expect(await d.getActivity('alice@example.com')).toBe('unknown');

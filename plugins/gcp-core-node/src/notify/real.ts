@@ -100,7 +100,15 @@ export function createBackstageNotificationProvider(options: {
       const emails = recipients([...message.to, ...(message.cc ?? [])]);
       if (emails.length === 0) return { status: 'skipped', provider: 'backstage-notifications' };
       try {
-        const users = await options.users.findUsersByEmail(emails);
+        // Trust boundary: whoever can register a User entity with someone's e-mail would receive that person's
+        // notifications (HOW_TO_INTEGRATE.md). An e-mail claimed by several entities therefore reaches none of them,
+        // and only entities whose e-mail was asked for are kept.
+        const claims = new Map<string, CatalogUser[]>();
+        for (const u of await options.users.findUsersByEmail(emails)) {
+          const e = normalizeEmail(u.spec?.profile?.email ?? '');
+          if (emails.includes(e)) claims.set(e, [...(claims.get(e) ?? []), u]);
+        }
+        const users = [...claims.values()].filter(list => list.length === 1).map(([u]) => u);
         const refs = [...new Set(users.map(u => stringifyEntityRef({ kind: 'user', namespace: u.metadata.namespace ?? 'default', name: u.metadata.name })))].sort();
         if (refs.length === 0) return { status: 'skipped', provider: 'backstage-notifications' };
         await sink.send({

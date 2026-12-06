@@ -103,7 +103,12 @@ for group reads.
     factory picks up `notificationService` by itself (no module needed). Notifications are sent with the
     credentials of the first plugin that injects gcp-core. Recipients are matched to catalog users by
     `spec.profile.email`; e-mails without a user are counted in `unmatchedRecipients`. With your own service
-    factory, call `attachGcpCoreNotificationService(gcpCore, notificationService)` from a module.
+    factory, call `attachGcpCoreNotificationService(gcpCore, notificationService)` from a module. **Trust:** this
+    mode, like the `catalog` directory, believes the catalog: whoever can register a `User` entity carrying someone's
+    e-mail would receive that person's notifications (and be that person for the directory). gcp-core refuses an
+    e-mail claimed by several entities (it reaches nobody and the directory says `unknown`), but it cannot tell the
+    only claimant from an impostor: allow `User` entities only from your organization sync (catalog rules,
+    `catalog.rules`), as for `trustCatalogGroups`, or use `smtp`.
   - Directory `http`: a URL template with `{email}`, bearer, header or OAuth2 client-credentials auth, `fields`
     (dotted paths) and an optional `managerLookup`; `catalog` reads `User` entities. The status at `fields.active`
     is `active` when it is in `activeValues` (default `true`, `active`, `ACTIVE`, `1`), `inactive` when it is in

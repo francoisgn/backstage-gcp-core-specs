@@ -1,5 +1,6 @@
 import type { LoggerService } from '@backstage/backend-plugin-api';
 import type { NotificationMessage, NotificationResult } from '@gcp-backstage/backstage-plugin-gcp-core-common';
+import { logField } from '../helpers/logField';
 
 /**
  * Sends a message to people (SUITE §4 notify): `smtp`, `log`, `backstage-notifications`, `simulated`. A provider
@@ -10,14 +11,14 @@ export interface NotificationProvider {
   send(message: NotificationMessage): Promise<NotificationResult>;
 }
 
-/** `log` mode: one line with the topic, subject and recipient count (no body, no addresses). */
+/** `log` mode: one line with the topic, subject (redacted, one line) and recipient count (no body, no addresses). */
 export function createLogNotificationProvider(logger: LoggerService): NotificationProvider {
   return {
     id: 'log',
     async send(message) {
       logger.info('Notification (log mode, not sent)', {
-        topic: message.topic ?? '',
-        subject: message.subject,
+        topic: logField(message.topic ?? ''),
+        subject: logField(message.subject),
         recipients: message.to.length,
       });
       return { status: 'skipped', provider: 'log' };

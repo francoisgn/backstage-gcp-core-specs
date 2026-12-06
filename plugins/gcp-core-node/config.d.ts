@@ -160,6 +160,10 @@ export interface Config {
       };
     };
     notifications?: {
+      /**
+       * `backstage-notifications` (like the `catalog` directory) trusts catalog `User` entities: whoever can register
+       * one with someone's e-mail receives that person's notifications; restrict `User` to your organization sync.
+       */
       mode?: 'smtp' | 'log' | 'backstage-notifications' | 'simulated';
       /**
        * `smtp`: gcp-core builds a nodemailer transport from these keys (decision #29), unless `overrides.smtpTransport`
