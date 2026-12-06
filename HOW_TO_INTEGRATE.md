@@ -41,6 +41,10 @@ Choosing `accessResolver.mode` (one, or several in `composite`: a project gets t
 | `cloud-identity-group` | Group naming (`groupPattern.configurePattern` / `readPattern`, `{project}` = project id) and explicit `groupPattern.mappings` (projects or folders) | browser on the scope; Cloud Identity group reads when `expandGroups` is true |
 | `backstage-catalog` | `spec.owner` of entities annotated `gcp.cloud.google.com/project-id` (several ids: comma-separated) gets `catalog.ownerLevel`; others get `catalog.othersLevel` (default `none`) | catalog ownership kept up to date |
 
+Group membership is proven by Cloud Identity only. The e-mails of the user's catalog Group entities count only with
+`accessResolver.trustCatalogGroups: true`; set it only if nobody but your organization sync can create or edit
+Group entities (catalog rules), typically together with `expandGroups: false`.
+
 With `clients.mode: google` the project inventory is read from Resource Manager (`inventory.*`); a project the
 backend identity cannot see is never listed.
 

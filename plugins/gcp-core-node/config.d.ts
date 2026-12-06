@@ -32,6 +32,12 @@ export interface Config {
       compositeOf?: Array<'gcp-iam' | 'cloud-identity-group' | 'backstage-catalog' | 'simulated'>;
       /** Default 300; 0 disables the cache. */
       cacheTtlSeconds?: number;
+      /**
+       * Default false: only Cloud Identity proves Google group membership. True also accepts the e-mails of the
+       * user's catalog Group entities (`spec.profile.email`): set it only when nobody but your org sync can create or
+       * edit Group entities, for example with `expandGroups: false`.
+       */
+      trustCatalogGroups?: boolean;
       gcpIam?: {
         /** Scope searched with Cloud Asset Inventory: `organizations/<n>` or `folders/<n>`. */
         searchScope?: string;

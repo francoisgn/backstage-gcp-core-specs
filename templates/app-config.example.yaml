@@ -26,6 +26,8 @@ gcpCore:
     mode: composite # gcp-iam | cloud-identity-group | backstage-catalog | composite | simulated
     compositeOf: [gcp-iam, backstage-catalog]
     cacheTtlSeconds: 300 # 0 disables the cache
+    # Only Cloud Identity proves group membership. true also trusts catalog Group e-mails: only if users cannot edit Groups.
+    trustCatalogGroups: false
     gcpIam:
       # Cloud Asset Inventory search scope: organizations/<org-id> or folders/<folder-id>
       searchScope: organizations/<org-id>

@@ -21,6 +21,11 @@ export interface GcpIamResolverOptions {
   inventory: ProjectInventory;
   /** When given, the user's groups are expanded transitively through Cloud Identity. */
   groups?: CloudIdentityGroupsClient;
+  /**
+   * Also accept the group e-mails passed by the caller (from catalog Group entities) as proven membership. Default
+   * false: anyone able to edit a catalog Group could otherwise claim any Google group.
+   */
+  trustCallerGroups?: boolean;
   /** Cloud Asset Inventory scope: `organizations/<n>` or `folders/<n>`. */
   searchScope: string;
   readRoles?: string[];
@@ -70,7 +75,9 @@ export function createGcpIamResolver(options: GcpIamResolverOptions): GcpProject
   const concurrency = options.concurrency ?? 4;
 
   return resolverFromLister('gcp-iam', async (email, userGroups) => {
-    const groups = new Set(userGroups.filter(g => g.includes('@') && !g.includes('/')));
+    // Group membership is proven by Cloud Identity only; e-mails supplied by the caller (catalog Group entities) count
+    // only when the adopter declares that source trusted (`trustCallerGroups`).
+    const groups = new Set(options.trustCallerGroups ? userGroups.filter(g => g.includes('@') && !g.includes('/')) : []);
     if (options.groups) for (const g of await options.groups.listUserGroups(email)) groups.add(g);
     const projects = await options.inventory.listProjects();
     const project = (p: (typeof projects)[number], accessLevel: ProjectAccessLevel): ScopedGcpProject => {

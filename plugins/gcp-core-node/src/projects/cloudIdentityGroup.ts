@@ -17,6 +17,11 @@ export interface CloudIdentityGroupResolverOptions {
   inventory: ProjectInventory;
   /** When given, the user's groups are read transitively from Cloud Identity (added to the groups passed in). */
   groups?: CloudIdentityGroupsClient;
+  /**
+   * Also accept the group e-mails passed by the caller (from catalog Group entities) as proven membership. Default
+   * false: anyone able to edit a catalog Group could otherwise claim any Google group.
+   */
+  trustCallerGroups?: boolean;
   /** e.g. `gcp-{project}-admins@example.com` → `configure`. */
   configurePattern?: string;
   /** e.g. `gcp-{project}-viewers@example.com` → `read`. */
@@ -47,7 +52,9 @@ export function createCloudIdentityGroupResolver(options: CloudIdentityGroupReso
   const mappings = (options.mappings ?? []).map(m => ({ ...m, group: m.group.trim().toLowerCase() }));
 
   return resolverFromLister('cloud-identity-group', async (email, userGroups) => {
-    const groups = new Set(userGroups.filter(g => g.includes('@') && !g.includes('/')));
+    // Group membership is proven by Cloud Identity only; e-mails supplied by the caller (catalog Group entities) count
+    // only when the adopter declares that source trusted (`trustCallerGroups`).
+    const groups = new Set(options.trustCallerGroups ? userGroups.filter(g => g.includes('@') && !g.includes('/')) : []);
     if (options.groups) for (const g of await options.groups.listUserGroups(email)) groups.add(g);
     const byProject = new Map<string, ProjectAccessLevel>();
     const byFolder = new Map<string, ProjectAccessLevel>();

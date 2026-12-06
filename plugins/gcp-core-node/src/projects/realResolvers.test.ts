@@ -91,14 +91,29 @@ describe('gcp-iam resolver', () => {
   });
 
   it('gives admin on every project to platform admin groups, with configurable role lists', async () => {
-    const { r } = make([policy('projects', '100000000003', 'roles/custom.projectAdmin', ['user:a@example.com'])], {}, {
+    const { r } = make([policy('projects', '100000000003', 'roles/custom.projectAdmin', ['user:a@example.com'])], { 'FinOps@example.com': ['boss@example.com'] }, {
       platformAdminGroups: ['FinOps@example.com'],
       configureRoles: ['roles/custom.projectAdmin'],
     });
     expect((await r.listUserProjects('a@example.com', [])).map(p => [p.projectId, p.accessLevel])).toEqual([['demo-search-dev', 'configure']]);
-    const admin = await r.listUserProjects('boss@example.com', ['finops@example.com']);
+    const admin = await r.listUserProjects('boss@example.com', []);
     expect(admin).toHaveLength(6);
     expect(admin.every(p => p.accessLevel === 'admin')).toBe(true);
+  });
+
+  it('a group e-mail supplied by the caller (catalog) is not proof of membership', async () => {
+    const binding = [policy('projects', '100000000001', 'roles/editor', ['group:team@example.com'])];
+    const { r } = make(binding, {}, { platformAdminGroups: ['gcp-platform-admins@example.com'] });
+    expect(await r.listUserProjects('dev@example.com', ['gcp-platform-admins@example.com', 'team@example.com'])).toEqual([]);
+    const noCi = createGcpIamResolver({ cloudAsset: createSimulatedCloudAssetClient({ policies: binding }), inventory, searchScope: 'organizations/ORG_ID', platformAdminGroups: ['gcp-platform-admins@example.com'] });
+    expect(await noCi.listUserProjects('dev@example.com', ['gcp-platform-admins@example.com', 'team@example.com'])).toEqual([]);
+    const trusted = createGcpIamResolver({
+      cloudAsset: createSimulatedCloudAssetClient({ policies: binding }),
+      inventory,
+      searchScope: 'organizations/ORG_ID',
+      trustCallerGroups: true,
+    });
+    expect((await trusted.listUserProjects('dev@example.com', ['team@example.com'])).map(p => p.projectId)).toEqual(['demo-payments-dev']);
   });
 
   it('fails whole when one policy search fails (no partial list)', async () => {
@@ -119,12 +134,13 @@ describe('cloud-identity-group resolver', () => {
         'gcp-demo-search-dev-admins@example.com': ['dev@example.com'],
         'gcp-demo-search-prd-viewers@example.com': ['dev@example.com'],
         'gcp-unknown-proj-admins@example.com': ['dev@example.com'],
+        'payments-leads@example.com': ['dev@example.com'],
       }),
       configurePattern: 'gcp-{project}-admins@example.com',
       readPattern: 'gcp-{project}-viewers@example.com',
       mappings: [{ group: 'Payments-Leads@example.com', level: 'configure', folders: ['folders/1002'] }],
     });
-    const out = await r.listUserProjects('dev@example.com', ['payments-leads@example.com']);
+    const out = await r.listUserProjects('dev@example.com', []);
     expect(out.map(p => [p.projectId, p.accessLevel, p.accessSource])).toEqual([
       ['demo-payments-prd', 'configure', 'cloud-identity-group'],
       ['demo-search-dev', 'configure', 'cloud-identity-group'],
@@ -137,8 +153,20 @@ describe('cloud-identity-group resolver', () => {
     const r = createCloudIdentityGroupResolver({
       inventory,
       configurePattern: 'gcp-{project}-admins@example.com',
+      trustCallerGroups: true,
     });
     expect(await r.listUserProjects('x@example.com', ['gcp-demo-search-dev-admins@example.com.evil.test', 'xgcp-demo-search-dev-admins@example.com'])).toEqual([]);
+  });
+
+  it('a group e-mail supplied by the caller (catalog) is not proof of membership', async () => {
+    const opts = { inventory, configurePattern: 'gcp-{project}-admins@example.com', mappings: [{ group: 'leads@example.com', level: 'configure' as const, projects: ['demo-payments-prd'] }] };
+    const caller = ['gcp-demo-search-dev-admins@example.com', 'leads@example.com'];
+    expect(await createCloudIdentityGroupResolver({ ...opts, groups: createSimulatedCloudIdentityGroupsClient({}) }).listUserProjects('dev@example.com', caller)).toEqual([]);
+    expect(await createCloudIdentityGroupResolver(opts).listUserProjects('dev@example.com', caller)).toEqual([]);
+    expect((await createCloudIdentityGroupResolver({ ...opts, trustCallerGroups: true }).listUserProjects('dev@example.com', caller)).map(p => p.projectId)).toEqual([
+      'demo-payments-prd',
+      'demo-search-dev',
+    ]);
   });
 
   it('refuses a pattern without the {project} placeholder', () => {

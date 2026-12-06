@@ -158,9 +158,12 @@ describe('real modes (LOT-002)', () => {
   });
 
   it('cloud-identity-group reads patterns and mappings from config', async () => {
+    const untrusted = build({ accessResolver: { mode: 'cloud-identity-group', groupPattern: { configurePattern: 'gcp-{project}-admins@example.com' } } });
+    expect(await untrusted.projects.listUserProjects('u@example.com', ['gcp-demo-search-dev-admins@example.com'])).toEqual([]);
     const core = build({
       accessResolver: {
         mode: 'cloud-identity-group',
+        trustCatalogGroups: true,
         groupPattern: {
           configurePattern: 'gcp-{project}-admins@example.com',
           mappings: [{ group: 'readers@example.com', level: 'read', folders: ['folders/1000'] }],
@@ -176,6 +179,7 @@ describe('real modes (LOT-002)', () => {
     const core = build({
       accessResolver: {
         mode: 'cloud-identity-group',
+        trustCatalogGroups: true,
         groupPattern: {
           enabled: false,
           configurePattern: 'gcp-{project}-admins@example.com',

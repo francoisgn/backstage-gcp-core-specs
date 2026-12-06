@@ -148,6 +148,7 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
         readRoles: ar?.getOptionalStringArray('gcpIam.readRoles'),
         configureRoles: ar?.getOptionalStringArray('gcpIam.configureRoles'),
         platformAdminGroups: ar?.getOptionalStringArray('gcpIam.platformAdminGroups'),
+        trustCallerGroups: ar?.getOptionalBoolean('trustCatalogGroups') === true,
       });
     }
     if (mode === 'cloud-identity-group') {
@@ -155,6 +156,7 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
       return createCloudIdentityGroupResolver({
         inventory,
         groups: gp?.getOptionalBoolean('expandGroups') === false ? undefined : clients.cloudIdentityGroups,
+        trustCallerGroups: ar?.getOptionalBoolean('trustCatalogGroups') === true,
         // `enabled: false` switches the naming patterns off; explicit mappings still apply.
         configurePattern: gp?.getOptionalBoolean('enabled') === false ? undefined : gp?.getOptionalString('configurePattern'),
         readPattern: gp?.getOptionalBoolean('enabled') === false ? undefined : gp?.getOptionalString('readPattern'),
