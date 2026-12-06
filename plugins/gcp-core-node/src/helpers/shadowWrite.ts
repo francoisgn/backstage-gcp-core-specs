@@ -1,5 +1,5 @@
 import type { LoggerService } from '@backstage/backend-plugin-api';
-import { safeErrorSummary } from '@belayline/backstage-plugin-gcp-core-common';
+import { GcpCoreError, safeErrorSummary } from '@belayline/backstage-plugin-gcp-core-common';
 import type { AuditLog } from './audit';
 
 /**
@@ -7,7 +7,8 @@ import type { AuditLog } from './audit';
  * mode the write is not executed; it is logged and audited with `dry_run = true` and `details.outcome =
  * "shadow_skip"`. Executed writes are audited with `dry_run = false` and `details.outcome = "executed"` (or
  * `"failed"` with `details.error` = the suite code and `details.errorMessage` = a redacted message, then the error is
- * rethrown).
+ * rethrown). `shadowMode` must be a boolean (anything else throws CONFIG_INVALID); an audit failure after a successful
+ * write throws `AuditAfterWriteError` (executed, do not retry).
  */
 export interface ShadowWriteOptions<T> {
   shadowMode: boolean;
@@ -38,15 +39,18 @@ export async function shadowWrite<T>(options: ShadowWriteOptions<T>): Promise<Sh
     reason: options.reason,
     ticketRef: options.ticketRef,
   };
+  if (typeof options.shadowMode !== 'boolean') {
+    // Fail closed: an unread or malformed switch must never turn into a real write.
+    throw new GcpCoreError('CONFIG_INVALID', `shadowWrite(${options.action}): shadowMode must be a boolean`);
+  }
   if (options.shadowMode) {
     options.logger.info('Write skipped (shadow mode)', { action: options.action, target: options.target });
     await options.audit?.append({ ...base, dryRun: true, details: { ...options.details, outcome: 'shadow_skip' } });
     return { executed: false, outcome: 'shadow_skip' };
   }
+  let result: T;
   try {
-    const result = await options.write();
-    await options.audit?.append({ ...base, dryRun: false, details: { ...options.details, outcome: 'executed' } });
-    return { executed: true, result };
+    result = await options.write();
   } catch (error) {
     const safe = safeErrorSummary(error);
     options.logger.warn('Write failed', { action: options.action, target: options.target, error: safe.code });
@@ -60,4 +64,33 @@ export async function shadowWrite<T>(options: ShadowWriteOptions<T>): Promise<Sh
       .catch(() => undefined);
     throw error;
   }
+  try {
+    await options.audit?.append({ ...base, dryRun: false, details: { ...options.details, outcome: 'executed' } });
+  } catch (auditError) {
+    // The write happened: never report it as failed (the caller would retry and write twice).
+    options.logger.error('Write executed but its audit row could not be stored', {
+      action: options.action,
+      target: options.target,
+      error: safeErrorSummary(auditError).code,
+    });
+    throw new AuditAfterWriteError(options.action, result);
+  }
+  return { executed: true, result };
+}
+
+/**
+ * Thrown when the write succeeded but its audit row could not be stored. `executed` is true and `result` holds the
+ * write's result: do not retry the write; record or alert on the missing audit row instead.
+ */
+export class AuditAfterWriteError<T = unknown> extends Error {
+  readonly executed = true;
+  constructor(readonly action: string, readonly result: T) {
+    super(`${action}: executed, but the audit row could not be stored`);
+    this.name = 'AuditAfterWriteError';
+  }
+}
+
+/** Whether `e` is an `AuditAfterWriteError` (also across package copies). */
+export function isAuditAfterWriteError(e: unknown): e is AuditAfterWriteError {
+  return !!e && (e as Error).name === 'AuditAfterWriteError' && (e as AuditAfterWriteError).executed === true;
 }

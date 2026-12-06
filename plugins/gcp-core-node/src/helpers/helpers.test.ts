@@ -5,6 +5,7 @@ import {
   collect,
   createInMemoryAuditLog,
   createInMemoryTelemetryRecorder,
+  isAuditAfterWriteError,
   pageParams,
   paginateTokens,
   shadowWrite,
@@ -35,6 +36,30 @@ describe('shadowWrite', () => {
       shadowWrite({ ...base, shadowMode: false, audit, write: async () => { throw new Error('denied'); } }),
     ).rejects.toThrow('denied');
     expect(audit.entries[0].details).toEqual({ outcome: 'failed', error: 'INTERNAL', errorMessage: 'Internal error' });
+  });
+});
+
+describe('shadowWrite boundaries', () => {
+  const base = { logger: mockServices.logger.mock(), action: 'a', target: 't', actor: 'u@example.com' };
+
+  it('an audit failure after a successful write is its own error, never a failed write', async () => {
+    const rows: any[] = [];
+    let calls = 0;
+    const audit = { append: async (e: any) => (++calls === 1 ? Promise.reject(new Error('pool timeout')) : void rows.push(e)) } as any;
+    const write = jest.fn(async () => 'done');
+    const err = await shadowWrite({ ...base, shadowMode: false, audit, write }).catch(e => e);
+    expect(write).toHaveBeenCalledTimes(1);
+    expect(isAuditAfterWriteError(err)).toBe(true);
+    expect(err).toMatchObject({ executed: true, result: 'done' });
+    expect(rows.filter(r => r.details?.outcome === 'failed')).toEqual([]);
+  });
+
+  it('writes only when shadowMode is exactly false; a non-boolean is refused', async () => {
+    const write = jest.fn();
+    for (const shadowMode of [undefined, null, 'false', 0, 1] as any[]) {
+      await expect(shadowWrite({ ...base, shadowMode, write })).rejects.toMatchObject({ code: 'CONFIG_INVALID' });
+    }
+    expect(write).not.toHaveBeenCalled();
   });
 });
 
