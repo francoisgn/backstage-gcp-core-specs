@@ -1,4 +1,4 @@
-import { GcpCoreError, redactText, safeErrorSummary, toErrorBody } from './index';
+import { GcpCoreError, isGcpCoreError, redactText, redactValue, safeErrorSummary, toErrorBody } from './index';
 
 const LEAKY = 'POST https://bot:hunter2@git.example.com/api/v4/x?private_token=abc123&ok=1#frag failed: Authorization: Bearer ya29.a0AfH6SMBsecret token=s3cr3t password: p4ss glpat-AbCdEfGhIjKlMnOpQrStUv ghp_0123456789abcdefghijABCDEFGHIJ eyJhbGciOi.eyJzdWIiOi.SflKxwRJSMeKKF2QT4fwpM';
 
@@ -20,6 +20,50 @@ describe('redactText', () => {
 
   it('replaces a long opaque string', () => {
     expect(redactText('key AbCdEfGhIjKlMnOpQrStUvWxYz0123456789AbCd end')).toBe('key <redacted> end');
+  });
+});
+
+describe('redactText: credential headers and pairs (hardening)', () => {
+  it.each([
+    ['authorization: bearer s3cr3tvalue', 's3cr3tvalue'],
+    ['Authorization: Token abc123def', 'abc123def'],
+    ['Authorization: Negotiate YIIabc123', 'YIIabc123'],
+    ['Authorization: Digest username="u", response="d1g3st"', 'd1g3st'],
+    ['{"authorization":"bearer abc123"}', 'abc123'],
+    ['Proxy-Authorization: Basic cHJveHk6cHc=', 'cHJveHk6cHc'],
+    ['Cookie: sid=c00kie; theme=dark', 'c00kie'],
+    ['set-cookie: sid=c00kie2; Path=/', 'c00kie2'],
+    ['header BEARER upperc4se', 'upperc4se'],
+    ['clone bot:hunter2@git.example.com/x.git failed', 'hunter2'],
+    ['pass=p4ssw0rd', 'p4ssw0rd'],
+    ['passphrase: phr4se', 'phr4se'],
+    ['sig=s1gn4ture&sv=2020', 's1gn4ture'],
+    ['DefaultEndpointsProtocol=https;AccountName=acct;AccountKey=k3yvalue;', 'k3yvalue'],
+  ])('%s hides the secret', (input, secret) => {
+    expect(redactText(input)).not.toContain(secret);
+  });
+
+  it('keeps Google resource names readable', () => {
+    expect(redactText('folders/123/projects/demo-a not found')).toBe('folders/123/projects/demo-a not found');
+    const long = 'organizations/ORG_ID/folders/FOLDER_ID_000000/projects/demo-project-1';
+    expect(redactText(`${long} denied`)).toBe(`${long} denied`);
+  });
+});
+
+describe('redactValue', () => {
+  it('never returns a raw subtree past the depth limit', () => {
+    const deep = { a: { b: { c: { d: { e: { f: 'Bearer ya29.deep' } } } } } };
+    expect(JSON.stringify(redactValue(deep))).not.toContain('ya29.deep');
+  });
+
+  it('redacts a value whose key names a credential', () => {
+    expect(redactValue({ password: 'plain', note: 'ok' })).toEqual({ password: '<redacted>', note: 'ok' });
+  });
+});
+
+describe('isGcpCoreError', () => {
+  it('does not accept inherited object keys as codes', () => {
+    expect(isGcpCoreError(Object.assign(new Error('x'), { name: 'GcpCoreError', code: 'constructor' }))).toBe(false);
   });
 });
 

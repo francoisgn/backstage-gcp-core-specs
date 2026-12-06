@@ -42,7 +42,7 @@ export class GcpCoreError extends Error {
 export function isGcpCoreError(error: unknown): error is GcpCoreError {
   if (error instanceof GcpCoreError) return true;
   const e = error as { name?: unknown; code?: unknown } | null;
-  return !!e && e.name === 'GcpCoreError' && typeof e.code === 'string' && e.code in GCP_CORE_ERROR_CODES;
+  return !!e && e.name === 'GcpCoreError' && typeof e.code === 'string' && Object.prototype.hasOwnProperty.call(GCP_CORE_ERROR_CODES, e.code);
 }
 
 /**

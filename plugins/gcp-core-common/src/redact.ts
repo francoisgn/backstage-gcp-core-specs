@@ -1,10 +1,14 @@
 /**
  * Redaction of free text before it reaches an audit row, a log line or an error body (SUITE.md §5 "Logs"; OWASP
  * Logging Cheat Sheet, data to exclude: https://cheatsheetseries.owasp.org/cheatsheets/Logging_Cheat_Sheet.html#data-to-exclude).
- * It removes: URL userinfo, query and fragment; `Bearer`/`Basic` credentials; values of `token`, `secret`,
+ * It removes: URL userinfo (with or without a scheme), query and fragment; the whole value of `Authorization`,
+ * `Proxy-Authorization`, `Cookie` and `Set-Cookie`; credentials after an auth scheme word; values of `token`, `secret`,
  * `password`, `api_key`… pairs; known token shapes (Google OAuth `ya29.`, GitHub `gh*_`, GitLab `glpat-`, Slack
  * `xox*-`, JWT) and any opaque run of 32+ characters. The result is capped at 300 characters.
  */
+const RESOURCE_NAME = /^(?:[a-z][a-zA-Z]+\/[A-Za-z0-9_-]{1,63}\/?)+$/;
+const CREDENTIAL_KEY = /^(?:(?:access_|refresh_|id_|private_|client_)?token|secret|client_?secret|password|passwd|passphrase|pwd|api[_-]?key|apikey|authorization|proxy-authorization|cookie|set-cookie|signature|account_?key|private_?key)$/i;
+
 export function redactText(text: string): string {
   const R = '<redacted>';
   let out = String(text);
@@ -16,25 +20,40 @@ export function redactText(text: string): string {
       return '<url>';
     }
   });
-  out = out.replace(/\b(Bearer|Basic|token)\s+[A-Za-z0-9._~+/=-]+/g, `$1 ${R}`);
+  // Credential headers: everything up to the end of the value (any scheme: Bearer, Token, Negotiate, Digest…).
+  out = out.replace(/\b((?:proxy-)?authorization|(?:set-)?cookie)(["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\r\n]*)/gi, `$1$2${R}`);
+  out = out.replace(/\b(Bearer|Basic|Token|Negotiate|Digest|NTLM)\s+[A-Za-z0-9._~+/=-]+/gi, `$1 ${R}`);
   out = out.replace(
-    /\b((?:access_|refresh_|id_|private_|client_)?token|secret|client_secret|password|passwd|pwd|api[_-]?key|apikey|authorization|cookie|signature)(["']?\s*[=:]\s*["']?)[^\s"',;&]+/gi,
+    /\b((?:access_|refresh_|id_|private_|client_)?token|secret|client_secret|password|passwd|passphrase|pass|pwd|api[_-]?key|apikey|signature|sig|account_?key|shared_?access_?key|sas)(["']?\s*[=:]\s*["']?)[^\s"',;&]+/gi,
     `$1$2${R}`,
   );
+  // userinfo without a scheme: `user:password@host`
+  out = out.replace(/(^|[\s"'(=])[^\s"'@/:()]+:[^\s"'@/]+@(?=[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)/g, `$1${R}@`);
   out = out.replace(/\bya29\.[A-Za-z0-9._-]+/g, R);
   out = out.replace(/\bgh[pousr]_[A-Za-z0-9]{20,}/g, R);
   out = out.replace(/\bglpat-[A-Za-z0-9_-]{10,}/g, R);
   out = out.replace(/\bxox[abprs]-[A-Za-z0-9-]{10,}/g, R);
   out = out.replace(/\beyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, R);
-  out = out.replace(/(?<![<\w])[A-Za-z0-9_+/=-]{32,}/g, R);
+  // Opaque runs of 32+ characters, except Google resource names (`folders/<id>/projects/<project-id>`).
+  out = out.replace(/(?<![<\w])[A-Za-z0-9_+/=-]{32,}/g, run => (RESOURCE_NAME.test(run) ? run : R));
   out = out.replace(/(<redacted>)(\s*<redacted>)+/g, '$1');
   return out.length > 300 ? `${out.slice(0, 300)}…` : out;
 }
 
-/** Redacts every string inside a JSON-like value (objects and arrays walked, depth 5). */
+/**
+ * Redacts every string inside a JSON-like value (objects and arrays walked, depth 5). A string under a credential key
+ * (`password`, `token`, `authorization`…) is replaced whole; anything deeper than the limit is replaced, never
+ * returned raw.
+ */
 export function redactValue(value: unknown, depth = 0): unknown {
   if (typeof value === 'string') return redactText(value);
-  if (depth >= 5 || value === null || typeof value !== 'object') return value;
+  if (value === null || typeof value !== 'object') return value;
+  if (depth >= 5) return '<redacted>';
   if (Array.isArray(value)) return value.map(v => redactValue(v, depth + 1));
-  return Object.fromEntries(Object.entries(value as Record<string, unknown>).map(([k, v]) => [k, redactValue(v, depth + 1)]));
+  return Object.fromEntries(
+    Object.entries(value as Record<string, unknown>).map(([k, v]) => [
+      k,
+      CREDENTIAL_KEY.test(k) && v !== null && v !== undefined ? '<redacted>' : redactValue(v, depth + 1),
+    ]),
+  );
 }
