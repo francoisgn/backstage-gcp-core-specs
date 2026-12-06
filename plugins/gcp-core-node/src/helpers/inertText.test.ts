@@ -78,3 +78,47 @@ describe('references without a sigil (the closing pattern is configurable, so th
   });
 });
 
+
+describe('trusted values inside user text (finding: plugin fields were altered)', () => {
+  const keep = ['demo-project-001', 'dev2@example.com'];
+
+  it('a kept value is inserted as it is, the text around it stays inert', () => {
+    const text = 'Budget exception request for demo-project-001: 500 by dev2@example.com';
+    expect(inertLine(text, 250, keep)).toBe(text);
+    expect(inertText(text, 250, keep)).toBe(text);
+    expect(inertBlock(text, 400, keep)).toBe(`\`\`\`text\n${text}\n\`\`\``);
+  });
+
+  it('without the keep list the same value is broken (reference defence kept for user text)', () => {
+    expect(inertLine('demo-project-001', 50)).not.toBe('demo-project-001');
+  });
+
+  it('ISO dates and timestamps are left as they are', () => {
+    for (const d of ['2026-12-06', '2026-12-06T10:15:00Z', '2026-12-06T10:15:00.123+01:00']) {
+      expect(inertLine(`Expires on ${d}.`, 100)).toBe(`Expires on ${d}.`);
+    }
+  });
+
+  it.each([
+    'Closes GL-2026-12-06',
+    'Closes [issue:2026-12-06]',
+    'Closes #2026-12-06',
+    'Fixes PROJ-demo-project-001',
+    'Closes demo-project-001#12',
+    'cc @dev2@example.com',
+    'Closes /demo-project-001',
+    'x{demo-project-001}',
+  ])('a kept value never completes a reference, mention or macro: %s', text => {
+    for (const out of [inertLine(text, 200, keep), inertText(text, 200, keep), inertBlock(text, 300, keep)]) {
+      expectInert(out, 300);
+      expect(out).not.toMatch(/#\d|GL-\d|\[issue:\d|\{d/);
+    }
+  });
+
+  it('hostile text stays inert with a keep list', () => {
+    const out = inertBlock(`${HOSTILE}\ndemo-project-001`, 4000, keep);
+    expectInert(out, 4000);
+    expect(out).toContain('Please review');
+    expectInert(inertText(HOSTILE, 4000, keep), 4000);
+  });
+});

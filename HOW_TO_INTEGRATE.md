@@ -91,6 +91,12 @@ for group reads.
   - Every configured URL must be `https://` without credentials (`http://localhost` is accepted outside
     production); redirects are never followed, so configure the final URL. The shared client refuses any other URL
     at call time too, and `GcpCoreService.http` sends the backend's Google token to `https://*.googleapis.com` only.
+  - ITSM tickets and GitOps change requests: the fields a plugin sets itself (`plugin`, `action`, `projectId`,
+    `actorEmail`, and the optional `projectId` of a change request) must have a strict format (kebab-case plugin id,
+    dotted action, Google Cloud project id, lowercased e-mail); they are written as they are, and a value outside
+    the format is refused (`INVALID_REQUEST`: an ITSM result `failed`, a GitOps error). The requester's text
+    (summary, details, title, description, commit message) is neutralised so that no forge or tracker acts on it;
+    those trusted values and ISO dates inside it stay intact.
   - ITSM `webhook`: a JSON `POST` of the event with a `timestamp`; with `itsm.webhook.secret`, the headers
     `X-Gcp-Core-Timestamp` (Unix seconds) and `X-Gcp-Core-Signature: sha256=<hex HMAC-SHA256 of "<timestamp>.<body>">`.
     The receiver recomputes the signature over the raw body and rejects an old timestamp. In shadow mode no ticket

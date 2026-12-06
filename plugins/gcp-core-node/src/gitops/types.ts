@@ -27,8 +27,17 @@ export interface GitOpsChangeRequestInput {
   commitMessage?: string;
   mutations: FileMutation[];
   labels?: string[];
-  /** Lowercased e-mail of the requester, written in the description and the audit, never as a commit author. */
+  /**
+   * Lowercased e-mail of the requester, written in the description and the audit, never as a commit author. Written
+   * as it is: a value outside the strict e-mail format of helpers/trustedFields is refused (INVALID_REQUEST).
+   */
   actorEmail: string;
+  /**
+   * Optional project id the change is about: checked like `actorEmail`, then left intact where it appears in the
+   * title, commit message and description (user text around it is neutralised). Without it, a project id in the
+   * title is treated as user text.
+   */
+  projectId?: string;
 }
 
 /** A file read with its version. */

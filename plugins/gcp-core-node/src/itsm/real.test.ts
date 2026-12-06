@@ -6,6 +6,8 @@ import { createGithubIssueItsmHook, createGitlabIssueItsmHook, createJiraItsmHoo
 
 // A script URL a hostile provider could return (built so linters do not flag the test itself).
 const SCRIPT_URL = ['java', 'script:alert(1)'].join('');
+// A project id with digits (they used to be broken by the inert-text rules).
+const PID = 'demo-project-001';
 
 const input: ItsmRecordInput = {
   plugin: 'gcp-api-allowlist',
@@ -132,14 +134,51 @@ describe('ITSM ticket text from user input', () => {
     expectInert(body.body, 10_000);
     expect(body.body).toMatch(/^`{3,}text\n/);
   });
-  it('the fact lines (plugin, action, project, actor, link) are inert too', async () => {
-    const facts = { ...input, plugin: '@org/admins', action: '/merge', projectId: 'Closes #9', actorEmail: '@alice', externalUrl: 'fixes #9' };
+  it('a plugin field outside its strict format is refused before any call, never rewritten', async () => {
+    const bad: Array<Partial<ItsmRecordInput>> = [
+      { plugin: '@org/admins' },
+      { action: '/merge' },
+      { projectId: 'Closes #9' },
+      { actorEmail: '@alice' },
+      // Markdown that would render outside the fence (fact lines, "Requested by")
+      { actorEmail: '[x](//evil.example)' },
+      { projectId: '![x](//evil.example/p.png)' },
+      { action: 'www.evil.example' },
+      { plugin: '<a href=//evil.example>x</a>' },
+    ];
+    for (const field of bad) {
+      for (const make of [
+        (f: FetchLike) => createGitlabIssueItsmHook({ baseUrl: 'https://gitlab.example.com', project: 'g/p', token: 't', fetch: f }),
+        (f: FetchLike) => createGithubIssueItsmHook({ repository: 'o/r', token: 't', fetch: f }),
+        (f: FetchLike) => createJiraItsmHook({ flavor: 'dc', baseUrl: 'https://jira.example.com', projectKey: 'C', authType: 'bearer', token: 't', fetch: f }),
+      ]) {
+        const { fetch, seen } = fake(() => ({ status: 201, json: {} }));
+        expect(await make(fetch).recordEvent({ ...input, ...field })).toEqual({ status: 'failed', error: 'INVALID_REQUEST' });
+        expect(seen).toHaveLength(0);
+      }
+    }
+  });
+  it('plugin fields are written as they are: title and fact lines keep project ids, e-mails and dates intact', async () => {
+    const trusted = {
+      ...input,
+      projectId: PID,
+      actorEmail: 'dev2@example.com',
+      summary: 'Budget exception request for demo-project-001: 500 until 2026-12-31',
+      details: { requestId: 'demo-project-001', by: 'dev2@example.com' },
+    };
     const { fetch, seen } = fake(() => ({ status: 201, json: { iid: 1, web_url: 'https://gitlab.example.com/g/p/-/issues/1' } }));
-    await createGitlabIssueItsmHook({ baseUrl: 'https://gitlab.example.com', project: 'g/p', token: 't', fetch }).recordEvent(facts);
+    await createGitlabIssueItsmHook({ baseUrl: 'https://gitlab.example.com', project: 'g/p', token: 't', fetch }).recordEvent(trusted);
     const body = JSON.parse(seen[0].body!);
-    expect(body.description).toContain('Plugin: ');
-    expectInert(body.title, 255);
-    expectInert(body.description, 10_000);
+    expect(body.title).toBe('[gcp-api-allowlist] demo-project-001: Budget exception request for demo-project-001: 500 until 2026-12-31');
+    const lines: string[] = body.description.split('\n');
+    expect(lines).toEqual(expect.arrayContaining(['Plugin: gcp-api-allowlist', 'Action: api.toggle', 'Project: demo-project-001', 'Actor: dev2@example.com']));
+    expect(body.description).toContain('requestId: demo-project-001');
+    expect(body.description).toContain('by: dev2@example.com');
+    const { fetch: f2, seen: s2 } = fake(() => ({ status: 201, json: { key: 'C-1' } }));
+    await createJiraItsmHook({ flavor: 'cloud', baseUrl: 'https://jira.example.com', projectKey: 'C', authType: 'basic', email: 'bot@example.com', token: 't', fetch: f2 }).recordEvent(trusted);
+    const fields = JSON.parse(s2[0].body!).fields;
+    expect(fields.summary).toBe('[gcp-api-allowlist] demo-project-001: Budget exception request for demo-project-001: 500 until 2026-12-31');
+    expect(JSON.stringify(fields.description)).toContain('"Project: demo-project-001"');
   });
   it('Jira: user text is capped and Data Center wiki mentions are not formed', async () => {
     const { fetch, seen } = fake(() => ({ status: 201, json: { key: 'C-1' } }));

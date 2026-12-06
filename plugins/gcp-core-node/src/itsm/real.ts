@@ -4,6 +4,7 @@ import { createHeaderAuth } from '../auth/headerAuth';
 import { createGcpHttpClient, FetchLike, GcpHttpClient } from '../auth/http';
 import { inertBlock, inertLine, inertText } from '../helpers/inertText';
 import { safeLink } from '../helpers/safeLink';
+import { trustedField } from '../helpers/trustedFields';
 import type { GcpItsmHook } from './index';
 import type { TelemetryRecorder } from '../helpers/telemetry';
 
@@ -35,9 +36,21 @@ export const githubHeaders = (token: string) => ({
 /** GitLab REST authentication with a personal, project or group access token (https://docs.gitlab.com/api/rest/authentication/). */
 export const gitlabHeaders = (token: string) => ({ 'private-token': token });
 
-/** Ticket title shared by every hook: plugin, project and summary (user text, inert: helpers/inertText). */
-function title(input: ItsmRecordInput) {
-  return inertLine(`[${input.plugin}] ${input.projectId}: ${input.summary}`, 250);
+/**
+ * The plugin's own fields (plugin, action, project, actor), checked against their strict format
+ * (helpers/trustedFields) and then written as they are; an invalid value is refused (INVALID_REQUEST) before any
+ * call. The user text (summary, details) is neutralised, the project id and actor e-mail in it left intact.
+ */
+function trusted(input: ItsmRecordInput): string[] {
+  trustedField('plugin', input.plugin);
+  trustedField('action', input.action);
+  return [trustedField('projectId', input.projectId), trustedField('actorEmail', input.actorEmail)];
+}
+
+/** Ticket title shared by every hook: plugin and project as they are, then the summary (user text, inert). */
+function title(input: ItsmRecordInput, keep: string[]) {
+  const head = `[${input.plugin}] ${input.projectId}: `;
+  return head + inertLine(input.summary, 250 - head.length, keep);
 }
 
 /** The user-supplied part of a ticket: summary and details (`key: value` lines). */
@@ -53,7 +66,8 @@ function userText(input: ItsmRecordInput): string {
 
 /** What the plugin states about the event: plugin, action, project, actor, link. */
 function facts(input: ItsmRecordInput): string[] {
-  const lines = [`Plugin: ${input.plugin}`, `Action: ${input.action}`, `Project: ${input.projectId}`, `Actor: ${input.actorEmail}`].map(l => inertLine(l, 400));
+  // Checked by trusted(): no markup can form, so the lines are written as they are.
+  const lines = [`Plugin: ${input.plugin}`, `Action: ${input.action}`, `Project: ${input.projectId}`, `Actor: ${input.actorEmail}`];
   const link = safeLink(input.externalUrl);
   // The link stays clickable: safeLink already kept only a parsed https URL (no space, newline or markup), set by the
   // plugin, not by the requester.
@@ -62,18 +76,18 @@ function facts(input: ItsmRecordInput): string[] {
 }
 
 /** Plain-text body (Jira): user text inert, then the facts. */
-function descriptionLines(input: ItsmRecordInput): string[] {
-  return [...inertText(userText(input), 8000).split('\n'), '', ...facts(input)];
+function descriptionLines(input: ItsmRecordInput, keep: string[]): string[] {
+  return [...inertText(userText(input), 8000, keep).split('\n'), '', ...facts(input)];
 }
 
 /** Jira Data Center body (wiki renderer): the user text inert in one {noformat} block, then the facts. */
-function jiraWikiDescription(input: ItsmRecordInput): string {
-  return ['{noformat}', inertText(userText(input), 8000), '{noformat}', '', ...facts(input)].join('\n');
+function jiraWikiDescription(input: ItsmRecordInput, keep: string[]): string {
+  return ['{noformat}', inertText(userText(input), 8000, keep), '{noformat}', '', ...facts(input)].join('\n');
 }
 
 /** Markdown body (GitLab, GitHub issues): user text fenced and inert, then the facts. */
-function markdownDescription(input: ItsmRecordInput): string {
-  return [inertBlock(userText(input), 8000), '', ...facts(input)].join('\n');
+function markdownDescription(input: ItsmRecordInput, keep: string[]): string {
+  return [inertBlock(userText(input), 8000, keep), '', ...facts(input)].join('\n');
 }
 
 /** Runs a create call; any error becomes `failed` with the suite code and HTTP status only (no response body). */
@@ -124,7 +138,8 @@ export function createJiraItsmHook(
     id: options.flavor === 'cloud' ? 'jira-cloud' : 'jira-dc',
     recordEvent: input =>
       safely(async () => {
-        const lines = descriptionLines(input);
+        const keep = trusted(input);
+        const lines = descriptionLines(input, keep);
         const description =
           options.flavor === 'cloud'
             ? {
@@ -134,7 +149,7 @@ export function createJiraItsmHook(
               }
             : // Data Center renders the description as wiki markup: the user text goes in a {noformat} block, which
               // the neutralised text cannot close (helpers/inertText breaks every `{macro`).
-              jiraWikiDescription(input);
+              jiraWikiDescription(input, keep);
         const r = await http.request<{ key?: string }>({
           method: 'POST',
           url: `${base}/rest/api/${api}/issue`,
@@ -142,7 +157,7 @@ export function createJiraItsmHook(
             fields: {
               project: { key: options.projectKey },
               issuetype: { name: options.issueType ?? 'Task' },
-              summary: title(input),
+              summary: title(input, keep),
               description,
               ...(options.labels?.length ? { labels: options.labels } : {}),
             },
@@ -183,12 +198,13 @@ export function createGitlabIssueItsmHook(
     id: 'gitlab-issue',
     recordEvent: input =>
       safely(async () => {
+        const keep = trusted(input);
         const r = await http.request<{ iid?: number; web_url?: string }>({
           method: 'POST',
           url: `${base}/api/v4/projects/${encodeURIComponent(options.project)}/issues`,
           body: {
-            title: title(input),
-            description: markdownDescription(input),
+            title: title(input, keep),
+            description: markdownDescription(input, keep),
             ...(options.labels?.length ? { labels: options.labels.join(',') } : {}),
           },
           target: 'gitlab',
@@ -211,10 +227,11 @@ export function createGithubIssueItsmHook(
     id: 'github-issue',
     recordEvent: input =>
       safely(async () => {
+        const keep = trusted(input);
         const r = await http.request<{ number?: number; html_url?: string }>({
           method: 'POST',
           url: `${base}/repos/${repo}/issues`,
-          body: { title: title(input), body: markdownDescription(input), ...(options.labels?.length ? { labels: options.labels } : {}) },
+          body: { title: title(input, keep), body: markdownDescription(input, keep), ...(options.labels?.length ? { labels: options.labels } : {}) },
           target: 'github',
           operation: 'issues.create',
         });

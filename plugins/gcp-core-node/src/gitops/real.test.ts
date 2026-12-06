@@ -5,6 +5,8 @@ import { expectInert, HOSTILE } from '../helpers/inertText.testUtils';
 
 // A script URL a hostile provider could return (built so linters do not flag the test itself).
 const SCRIPT_URL = ['java', 'script:alert(1)'].join('');
+// A project id with digits (they used to be broken by the inert-text rules).
+const PID = 'demo-project-001';
 
 type Route = (method: string, url: URL, body: any) => { status?: number; json?: unknown } | undefined;
 function host(route: Route) {
@@ -246,14 +248,26 @@ describe('GitHub GitOps provider', () => {
     expect(pages).toBe(10);
   });
 
-  it('the requester line of the PR body is inert too', async () => {
+  it('a requester or project id outside its strict format is refused before any write, never rewritten', async () => {
+    for (const field of [{ actorEmail: '@org/admins closes #1' }, { actorEmail: '[x](//evil.example)' }, { projectId: 'Closes #9' }]) {
+      const { fetch, seen } = host(route);
+      const g = createGithubGitOpsProvider({ token: 'ghp', shadowMode: false, fetch });
+      await expect(g.openChangeRequest({ ...input, ...field, repository: 'o/iac', mutations: [replaceFileMutation('env/a.json', '{}\n')] })).rejects.toMatchObject({
+        code: 'INVALID_REQUEST',
+      });
+      expect(seen).toHaveLength(0);
+    }
+  });
+
+  it('plugin fields stay intact in the title, commit message and requester line', async () => {
     const { fetch, seen } = host(route);
     const g = createGithubGitOpsProvider({ token: 'ghp', shadowMode: false, fetch });
-    await g.openChangeRequest({ ...input, repository: 'o/iac', actorEmail: '@org/admins closes #1', mutations: [replaceFileMutation('env/a.json', '{}\n')] });
-    const body: string = seen.find(s => s.method === 'POST' && s.url.pathname === `${R}/pulls`)!.body.body;
-    const requester = body.split('\n').find(l => l.startsWith('Requested by:'))!;
-    expect(requester).toMatch(/^Requested by: /);
-    expectInert(requester, 400);
+    const title = 'Budget of demo-project-001: 500 EUR from 2026-12-06';
+    await g.openChangeRequest({ ...input, repository: 'o/iac', title, projectId: PID, actorEmail: 'dev2@example.com', mutations: [replaceFileMutation('env/a.json', '{}\n')] });
+    const pr = seen.find(s => s.method === 'POST' && s.url.pathname === `${R}/pulls`)!.body;
+    expect(pr.title).toBe(title);
+    expect(pr.body.split('\n')).toContain('Requested by: dev2@example.com');
+    expect(seen.find(s => s.method === 'POST' && s.url.pathname === `${R}/git/commits`)!.body.message).toBe(title);
   });
 
   it('refuses a branch that already exists', async () => {

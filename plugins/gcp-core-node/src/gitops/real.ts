@@ -4,6 +4,7 @@ import { createGcpHttpClient, GcpHttpClient } from '../auth/http';
 import { githubHeaders, githubRepo, gitlabHeaders, HttpSeams } from '../itsm/real';
 import { inertBlock, inertLine, inertText } from '../helpers/inertText';
 import { safeLink } from '../helpers/safeLink';
+import { trustedField } from '../helpers/trustedFields';
 import { planMutations } from './mutations';
 import type { GcpGitOpsProvider, GitOpsChangeRequestInput, GitOpsFileVersion } from './types';
 
@@ -36,18 +37,28 @@ export function branchName(name: string): string {
   return name;
 }
 
-/** MR/PR body: the user's description inert (helpers/inertText), then the requester. */
-function describe(input: GitOpsChangeRequestInput): string {
-  return `${inertBlock(input.description, 8000)}\n\nRequested by: ${inertLine(input.actorEmail, 320)}`;
+/**
+ * The plugin's own fields, checked against their strict format (helpers/trustedFields) and then written as they are;
+ * an invalid value is refused (INVALID_REQUEST) before anything is read or written.
+ */
+function trusted(input: GitOpsChangeRequestInput): string[] {
+  const keep = [trustedField('actorEmail', input.actorEmail)];
+  if (input.projectId !== undefined) keep.push(trustedField('projectId', input.projectId));
+  return keep;
 }
 
-/** MR/PR title and commit message: user text, inert. */
-function titleOf(input: GitOpsChangeRequestInput): string {
-  return inertLine(input.title, 255);
+/** MR/PR body: the user's description inert (helpers/inertText), then the requester as it is. */
+function describe(input: GitOpsChangeRequestInput, keep: string[]): string {
+  return `${inertBlock(input.description, 8000, keep)}\n\nRequested by: ${input.actorEmail}`;
 }
 
-function commitMessage(input: GitOpsChangeRequestInput): string {
-  return inertText(input.commitMessage ?? input.title, 4000);
+/** MR/PR title and commit message: user text, inert; the trusted values in it stay intact. */
+function titleOf(input: GitOpsChangeRequestInput, keep: string[]): string {
+  return inertLine(input.title, 255, keep);
+}
+
+function commitMessage(input: GitOpsChangeRequestInput, keep: string[]): string {
+  return inertText(input.commitMessage ?? input.title, 4000, keep);
 }
 
 const notFound = (err: unknown) => (err as GcpCoreError)?.code === 'NOT_FOUND';
@@ -137,6 +148,7 @@ export function createGitlabGitOpsProvider(
       return (await readFileVersion(repo, path, ref))?.content;
     },
     async openChangeRequest(input) {
+      const keep = trusted(input);
       const base = input.baseBranch ?? (await defaultBranch(input.repository));
       const files = await planMutations(input.mutations, p => readFileVersion(input.repository, p, base).then(v => v?.content));
       if (files.length === 0) return { status: 'no_change', files };
@@ -149,7 +161,7 @@ export function createGitlabGitOpsProvider(
         body: {
           branch,
           start_branch: base,
-          commit_message: commitMessage(input),
+          commit_message: commitMessage(input, keep),
           actions: files.map(f => {
             if (f.after === null) return { action: 'delete', file_path: f.path };
             return { action: f.before === undefined ? 'create' : 'update', file_path: f.path, content: f.after };
@@ -163,8 +175,8 @@ export function createGitlabGitOpsProvider(
         body: {
           source_branch: branch,
           target_branch: base,
-          title: titleOf(input),
-          description: describe(input),
+          title: titleOf(input, keep),
+          description: describe(input, keep),
           remove_source_branch: true,
           ...(input.labels?.length ? { labels: input.labels.join(',') } : {}),
         },
@@ -265,6 +277,7 @@ export function createGithubGitOpsProvider(
       return { content, commitSha: commits[0]?.sha ?? '' };
     },
     async openChangeRequest(input) {
+      const keep = trusted(input);
       const repo = repoUrl(input.repository);
       const base = input.baseBranch ?? (await defaultBranch(input.repository));
       const files = await planMutations(input.mutations, p => readFile(input.repository, p, base));
@@ -289,7 +302,7 @@ export function createGithubGitOpsProvider(
       });
       const commit = await req<{ sha?: string }>(`${repo}/git/commits`, 'git.commits.create', {
         method: 'POST',
-        body: { message: commitMessage(input), tree: tree.sha, parents: [baseSha] },
+        body: { message: commitMessage(input, keep), tree: tree.sha, parents: [baseSha] },
       });
       await req(`${repo}/git/refs`, 'git.refs.create', { method: 'POST', body: { ref: `refs/heads/${branch}`, sha: commit.sha } });
       const pr = await withBranchCleanup(
@@ -298,7 +311,7 @@ export function createGithubGitOpsProvider(
         () =>
           req<{ number?: number; html_url?: string }>(`${repo}/pulls`, 'pulls.create', {
             method: 'POST',
-            body: { title: titleOf(input), head: branch, base, body: describe(input) },
+            body: { title: titleOf(input, keep), head: branch, base, body: describe(input, keep) },
           }),
       );
       const warnings: string[] = [];

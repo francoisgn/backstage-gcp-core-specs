@@ -4,6 +4,8 @@
  * macros and links) is
  * broken with a zero-width space, bidirectional controls are dropped, a block is fenced, and the length is capped.
  */
+import { ISO_DATE_SOURCE } from './trustedFields';
+
 const ZW = '​';
 const TRUNCATED = '\n… (truncated)';
 /**
@@ -29,11 +31,37 @@ function stripControls(text: string): string {
   return out.replace(BIDI, '');
 }
 
-function neutralise(text: string): string {
-  return stripControls(text)
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Where a trusted value (helpers/trustedFields: project id, actor e-mail, ISO date) may stand as it is inside user
+ * text: after the start of the text, a space or `(`, `"`, `'`, `,`, `;`, and before the end, a space or `)`, `.`, `,`,
+ * `;`, `:`, `!`, `?`, `"`, `'`. Next to anything else (`#`, `@`, `-`, `/`, `[issue:`, `{`, a letter…) it is user text
+ * and neutralised: a kept value never completes a reference, a mention or a macro.
+ */
+function keepPattern(keep: readonly string[]): RegExp {
+  const values = [...new Set(keep.filter(v => v))].sort((a, b) => b.length - a.length).map(escape);
+  return new RegExp(`(?<=^|[\\s("',;])(?:${[...values, ISO_DATE_SOURCE].join('|')})(?=$|[\\s).,;:!?"'])`, 'g');
+}
+
+function neutralise(text: string, keep: readonly string[] = []): string {
+  const clean = stripControls(text);
+  let out = '';
+  let last = 0;
+  for (const m of clean.matchAll(keepPattern(keep))) {
+    out += neutralisePiece(clean.slice(last, m.index)) + m[0];
+    last = m.index! + m[0].length;
+  }
+  out += neutralisePiece(clean.slice(last));
+  // Line-start rules run on the whole text: they insert before a line, never inside a kept value.
+  return out
     .split('\n')
     .map(line => (/^\s*\//.test(line) ? `${ZW}${line}` : line))
-    .join('\n')
+    .join('\n');
+}
+
+function neutralisePiece(text: string): string {
+  return text
     // Mentions, GitHub enterprise-team mentions (`@/ent:slug`) included.
     .replace(/(^|[^\w])@(?=[\w/-])/g, `$1@${ZW}`)
     .replace(/([#!])(?=\w)/g, `$1${ZW}`)
@@ -56,20 +84,25 @@ function cap(text: string, max: number, marker: string): string {
   return text.slice(0, Math.max(0, max - marker.length)) + marker;
 }
 
+/**
+ * `keep`: trusted values (already checked by helpers/trustedFields) left as they are where they stand alone in the
+ * text; ISO dates and timestamps are always left as they are.
+ */
+
 /** Multi-line user text, inert, at most `max` characters (commit messages, Jira bodies). */
-export function inertText(text: string, max: number): string {
-  return cap(neutralise(text), max, TRUNCATED);
+export function inertText(text: string, max: number, keep: readonly string[] = []): string {
+  return cap(neutralise(text, keep), max, TRUNCATED);
 }
 
 /** One line of user text (titles), inert, at most `max` characters. */
-export function inertLine(text: string, max: number): string {
-  return cap(neutralise(text.replace(/\s*[\r\n]+\s*/g, ' ').trim()), max, '…');
+export function inertLine(text: string, max: number, keep: readonly string[] = []): string {
+  return cap(neutralise(text.replace(/\s*[\r\n]+\s*/g, ' ').trim(), keep), max, '…');
 }
 
 /** Markdown: user text inside a code fence the text cannot close, inert, at most `max` characters in all. */
-export function inertBlock(text: string, max: number): string {
+export function inertBlock(text: string, max: number, keep: readonly string[] = []): string {
   if (!text) return '';
-  const body = neutralise(text);
+  const body = neutralise(text, keep);
   const longest = Math.max(0, ...(body.match(/`+/g) ?? []).map(r => r.length));
   const fence = '`'.repeat(Math.max(3, longest + 1));
   const room = max - (2 * fence.length + 'text'.length + 2);
