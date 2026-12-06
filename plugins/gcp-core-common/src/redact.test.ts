@@ -119,3 +119,24 @@ describe('safeErrorSummary and toErrorBody', () => {
     expect(safeErrorSummary(foreign)).toEqual({ code: 'CONFLICT', message: 'x token=<redacted>' });
   });
 });
+
+describe('redaction of local hosts and more credential keys (hardening)', () => {
+  it.each([
+    ['connect user:pw9@localhost:5432/db failed', 'pw9', 'localhost:5432'],
+    ['connect u:pw8@[::1]:5432 failed', 'pw8', '[::1]:5432'],
+    ['connect u:pw7@db:5432 failed', 'pw7', 'db:5432'],
+    ['session=abc123def', 'abc123def', 'session='],
+    ['jwt: eyX.1.2', 'eyX.1.2', 'jwt'],
+  ])('%s', (text, secret, kept) => {
+    const out = redactText(text);
+    expect(out).not.toContain(secret);
+    expect(out).toContain(kept);
+  });
+
+  it('a value under these keys is replaced whole', () => {
+    const keys = ['accessKey', 'bearer', 'auth', 'session', 'sessionId', 'jwt', 'x-goog-iap-jwt-assertion', 'dbPwd', 'oauth'];
+    const out = redactValue(Object.fromEntries(keys.map(k => [k, 'v-1']))) as Record<string, string>;
+    for (const k of keys) expect([k, out[k]]).toEqual([k, '<redacted>']);
+    expect(redactValue({ author: 'a', sessionCount: 2, keyword: 'k' })).toEqual({ author: 'a', sessionCount: 2, keyword: 'k' });
+  });
+});

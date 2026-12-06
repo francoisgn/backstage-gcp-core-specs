@@ -10,9 +10,11 @@ const RESOURCE_NAME = /^(?:[a-z][a-zA-Z]+\/[A-Za-z0-9_-]{1,63}\/?)+$/;
 /**
  * A key naming a credential, matched on its end once lowercased with `-` turned into `_`, so header names and
  * camelCase keys count too (`PRIVATE-TOKEN`, `x-api-key`, `X-Auth-Token`, `privateToken`, `apiKey`); `tokenUrl`,
- * `ticketKey` or `projectKey` do not.
+ * `ticketKey` or `projectKey` do not. Also session ids, JWTs and assertions (`sessionId`, `x-goog-iap-jwt-assertion`),
+ * `accessKey`, `bearer`, `…auth` and `…Pwd`.
  */
-const CREDENTIAL_KEY = /(?:token|secret|password|passwd|passphrase|^pwd|api_?key|authorization|cookie|signature|account_?key|private_?key|credentials?)$/;
+const CREDENTIAL_KEY =
+  /(?:token|secret|password|passwd|passphrase|pwd|api_?key|access_?key|authorization|auth|bearer|cookie|session(?:_?id)?|jwt|assertion|signature|account_?key|private_?key|credentials?)$/;
 const isCredentialKey = (key: string) => CREDENTIAL_KEY.test(key.toLowerCase().replace(/-/g, '_'));
 
 export function redactText(text: string): string {
@@ -30,12 +32,16 @@ export function redactText(text: string): string {
   out = out.replace(/\b((?:proxy-)?authorization|(?:set-)?cookie)(["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\r\n]*)/gi, `$1$2${R}`);
   out = out.replace(/\b(Bearer|Basic|Token|Negotiate|Digest|NTLM)\s+[A-Za-z0-9._~+/=-]+/gi, `$1 ${R}`);
   out = out.replace(
-    /\b((?:access_|refresh_|id_|private_|client_)?token|secret|client_secret|password|passwd|passphrase|pass|pwd|api[_-]?key|apikey|signature|sig|account_?key|shared_?access_?key|sas)(["']?\s*[=:]\s*["']?)[^\s"',;&]+/gi,
+    /\b((?:access_|refresh_|id_|private_|client_)?token|secret|client_secret|password|passwd|passphrase|pass|pwd|api[_-]?key|apikey|access[_-]?key|session(?:[_-]?id)?|jwt|signature|sig|account_?key|shared_?access_?key|sas)(["']?\s*[=:]\s*["']?)[^\s"',;&]+/gi,
     `$1$2${R}`,
   );
   // userinfo without a scheme: `user:password@host` or `//user:password@host`; the password may hold `@` or `/`
-  // (up to the last `@` before a host name).
-  out = out.replace(/(^|[\s"'(=]|\/\/)[^\s"'@/:()]+:[^\s"']*@(?=[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)/g, `$1${R}@`);
+  // (up to the last `@` before a host name). The host is a dotted name, a bracketed IPv6 address, or a single label
+  // followed by a port, a path or the end (`localhost:5432`, `db/`).
+  out = out.replace(
+    /(^|[\s"'(=]|\/\/)[^\s"'@/:()]+:[^\s"']*@(?=[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+|\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9-]+(?:[:/\s"'),;]|$))/g,
+    `$1${R}@`,
+  );
   out = out.replace(/\bya29\.[A-Za-z0-9._-]+/g, R);
   out = out.replace(/\bgh[pousr]_[A-Za-z0-9]{20,}/g, R);
   out = out.replace(/\bglpat-[A-Za-z0-9_-]{10,}/g, R);
