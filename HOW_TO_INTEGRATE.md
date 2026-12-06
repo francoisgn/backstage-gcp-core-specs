@@ -79,6 +79,15 @@ for group reads.
   - Call telemetry: every outbound call of gcp-core is recorded (target, operation, origin, duration, outcome; no
     payload) in memory with the 10-day retention, purged every 6 hours. To keep it in PostgreSQL, pass
     `overrides.telemetry: createDatabaseTelemetryRecorder({ knex, table: '<prefix>_call_telemetry' })`.
+  - Audit of gcp-core's own writes (ITSM ticket, notification, GitOps change request; SUITE.md §5): every write
+    and every shadow skip goes through `shadowWrite()`, and is audited only when you pass an audit log as
+    `overrides.audit`. The service lives in the root context and has no plugin database, so without it these writes
+    are logged but not audited, and the backend warns at start (`no overrides.audit`). Pass any `AuditLog`: the
+    PostgreSQL one is `createDatabaseAuditLog({ knex, table: 'gcp_core_audit_log' })`, after
+    `ensureAuditLogTable(knex, 'gcp_core_audit_log')`, on a Knex instance your backend owns (for example built with
+    the `knex` package from `backend.database`), or your own adapter to a SIEM. The row's `details.outcome` is what
+    the provider did: `executed`, `failed` (with `details.error`), `skipped`, `no_change` or `shadow_skip`. An audit
+    failure never makes an ITSM hook or a notification throw: the result carries the warning `audit row not stored`.
   - Every configured URL must be `https://` without credentials (`http://localhost` is accepted outside
     production); redirects are never followed, so configure the final URL.
   - ITSM `webhook`: a JSON `POST` of the event with a `timestamp`; with `itsm.webhook.secret`, the headers

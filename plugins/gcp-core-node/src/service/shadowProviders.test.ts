@@ -173,3 +173,24 @@ describe('only the built-in local providers skip the boundary', () => {
     expect(rows).toHaveLength(0);
   });
 });
+
+describe('provider writes without an audit log are announced at start', () => {
+  const start = (gcpCore: object, overrides: object = {}) => {
+    const logger = mockServices.logger.mock();
+    createGcpCoreService({ config: new ConfigReader({ gcpCore }), logger, overrides: overrides as any });
+    return logger.warn.mock.calls.map(c => String(c[0]));
+  };
+  const smtp = { notifications: { mode: 'smtp', smtp: { from: 'b@example.com' } } };
+
+  it('warns when a provider writes outside the process and no overrides.audit is given', () => {
+    expect(start(smtp, { smtpTransport: { sendMail: jest.fn() } })).toContainEqual(expect.stringMatching(/overrides\.audit/));
+  });
+
+  it('stays silent with an audit log, or when every provider is local', () => {
+    const { audit } = memoryAudit();
+    expect(start(smtp, { smtpTransport: { sendMail: jest.fn() }, audit })).not.toContainEqual(expect.stringMatching(/overrides\.audit/));
+    expect(start({ itsm: { mode: 'log' }, notifications: { mode: 'log' }, gitops: { provider: 'simulated' } })).not.toContainEqual(
+      expect.stringMatching(/overrides\.audit/),
+    );
+  });
+});

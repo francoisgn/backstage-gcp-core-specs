@@ -19,6 +19,19 @@ backend.add(import('@gcp-backstage/backstage-plugin-gcp-core-backend'));
 //   }),
 // );
 
+// Recommended: audit gcp-core's own writes (ITSM tickets, notifications, GitOps change requests) and their shadow
+// skips (SUITE.md §5). Without `overrides.audit` they are logged only, and the backend warns at start. `knex` is a
+// Knex instance on your backend's PostgreSQL that you own (HOW_TO_INTEGRATE.md §5); any `AuditLog` works.
+//
+// import { createDatabaseAuditLog, ensureAuditLogTable, gcpCoreServiceFactory } from '@gcp-backstage/backstage-plugin-gcp-core-node';
+// await ensureAuditLogTable(knex, 'gcp_core_audit_log');
+// backend.add(
+//   gcpCoreServiceFactory({
+//     overrides: { audit: createDatabaseAuditLog({ knex, table: 'gcp_core_audit_log' }) },
+//   }),
+// );
+// (One gcpCoreServiceFactory per backend: put `audit` and your other overrides in the same call.)
+
 // ...the suite plugins that use gcp-core, e.g.:
 // backend.add(import('@gcp-backstage/backstage-plugin-gcp-spend-protection-backend'));
 

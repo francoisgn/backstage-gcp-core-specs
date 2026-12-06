@@ -47,11 +47,14 @@ export type GcpCoreOverrides = Partial<
     catalog: CatalogProjectSource;
     /** Source of catalog users for the `catalog` directory and Backstage notifications (default: the catalog service). */
     catalogUsers: CatalogUserSource;
-    /** nodemailer-compatible transport for `notifications.mode: smtp` (until #29 is decided). */
+    /** nodemailer-compatible transport for `notifications.mode: smtp` (default: built from `gcpCore.notifications.smtp`). */
     smtpTransport: SmtpTransport;
     /** Telemetry recorder of every outbound call (default: in memory, 10-day retention purged every 6 hours). */
     telemetry: TelemetryRecorder;
-    /** Audit log that records every shadow skip and executed write of the providers (`shadowWrite`, SUITE.md §5). */
+    /**
+     * Audit log of the providers' writes and shadow skips (`shadowWrite`, SUITE.md §5). Without it they are logged
+     * only and the service warns at start; e.g. `createDatabaseAuditLog({ knex, table: 'gcp_core_audit_log' })`.
+     */
     audit: AuditLog;
   }
 >;

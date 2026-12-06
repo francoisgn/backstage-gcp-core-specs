@@ -358,6 +358,18 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
       ? notificationsFor(settings.notificationsMode)
       : shadowNotificationProvider(notificationsFor(settings.notificationsMode), shadowCtx);
 
+  const external = [
+    o.itsm || !LOCAL_MODES.has(settings.itsmMode) ? 'itsm' : undefined,
+    o.notifications || !LOCAL_MODES.has(settings.notificationsMode) ? 'notifications' : undefined,
+    o.gitops || !LOCAL_MODES.has(settings.gitopsProvider) ? 'gitops' : undefined,
+  ].filter(Boolean);
+  if (!o.audit && external.length) {
+    // SUITE.md §5: a skipped or executed write is audited. The service lives in the root context, without a plugin
+    // database: the adopter passes an audit log (HOW_TO_INTEGRATE.md §5).
+    logger.warn(
+      `gcp-core: no overrides.audit, the writes of ${external.join(', ')} (and their shadow skips) are logged but not audited`,
+    );
+  }
   if (settings.defaulted.length) {
     logger.warn(`gcp-core: simulated or no-op defaults in use for ${settings.defaulted.join(', ')}`);
   }
