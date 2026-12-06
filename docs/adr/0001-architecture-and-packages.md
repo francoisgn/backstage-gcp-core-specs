@@ -31,10 +31,10 @@ Facts (read 2026-12-06):
 
 | Package | Role | Content |
 |---|---|---|
-| `@belayline/backstage-plugin-gcp-core-common` | `common-library` | Types (`ScopedGcpProject`, `ProjectAccessLevel`, `DirectoryAccount`, ITSM/GitOps/notification/audit/telemetry DTOs), `gcp.core.*` permissions, error envelope, CSV sanitizer, Zod REST contracts, suite constants |
-| `@belayline/backstage-plugin-gcp-core-node` | `node-library` | `gcpCoreServiceRef` and `GcpCoreService`, auth, resolvers, ITSM, GitOps, directory, notifications, Google clients with simulated twins, helpers (`shadowWrite`, `withAdvisoryLock`, audit, telemetry, `toCsvStream`, pagination), user identity resolver |
-| `@belayline/backstage-plugin-gcp-core-backend` | `backend-plugin` (`gcp-core`) | Optional REST `/api/gcp-core/v1` (health, my projects) for the shared project picker |
-| `@belayline/backstage-plugin-gcp-core-react` | `web-library` | `ProjectPicker`, `CsvExportButton`, `AuditLogTable`, `KpiTile`, `PeriodSelector`, `ShadowModeBadge`, `StatusChip`, `EmptyState`, theme tokens |
+| `@gcp-backstage/backstage-plugin-gcp-core-common` | `common-library` | Types (`ScopedGcpProject`, `ProjectAccessLevel`, `DirectoryAccount`, ITSM/GitOps/notification/audit/telemetry DTOs), `gcp.core.*` permissions, error envelope, CSV sanitizer, Zod REST contracts, suite constants |
+| `@gcp-backstage/backstage-plugin-gcp-core-node` | `node-library` | `gcpCoreServiceRef` and `GcpCoreService`, auth, resolvers, ITSM, GitOps, directory, notifications, Google clients with simulated twins, helpers (`shadowWrite`, `withAdvisoryLock`, audit, telemetry, `toCsvStream`, pagination), user identity resolver |
+| `@gcp-backstage/backstage-plugin-gcp-core-backend` | `backend-plugin` (`gcp-core`) | Optional REST `/api/gcp-core/v1` (health, my projects) for the shared project picker |
+| `@gcp-backstage/backstage-plugin-gcp-core-react` | `web-library` | `ProjectPicker`, `CsvExportButton`, `AuditLogTable`, `KpiTile`, `PeriodSelector`, `ShadowModeBadge`, `StatusChip`, `EmptyState`, theme tokens |
 
 Import boundaries are enforced by `yarn lint` (per-package `.eslintrc.js` through `scripts/eslint-import-boundary.cjs`):
 `-common` imports no Backstage backend or frontend package, backend packages never import `-react` or browser-side

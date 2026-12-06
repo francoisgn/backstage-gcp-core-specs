@@ -6,7 +6,7 @@ This repository follows the shared [Belayline](https://github.com/francoisgn/bel
 ## This repository
 
 backstage-gcp-core (repository `backstage-gcp-core-specs`, to be renamed `backstage-gcp-core`) is the Apache-2.0 shared
-foundation of the Belayline GCP plugin suite for Backstage: GCP authentication (ADC/WIF), the "which GCP projects can
+foundation of the GCP plugin suite for Backstage: GCP authentication (ADC/WIF), the "which GCP projects can
 this user view or configure" resolver, ITSM, GitOps, directory, notifications, and the shadow-write, audit, CSV and
 telemetry helpers, as a Backstage **service** (`gcpCoreServiceRef`) plus libraries. Start with [README.md](README.md),
 [CONTRIBUTING.md](CONTRIBUTING.md), [docs/suite/SUITE.md](docs/suite/SUITE.md) (the suite contract, authoritative and

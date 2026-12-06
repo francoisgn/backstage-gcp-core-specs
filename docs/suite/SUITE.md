@@ -1,4 +1,4 @@
-# Belayline GCP plugin suite for Backstage: shared conventions
+# GCP plugin suite for Backstage: shared conventions
 
 **TL;DR**: five open-source (Apache-2.0) Backstage plugins share one foundation (`gcp-core`), one set of
 conventions and one visual identity, so that an adopter installs them one by one or together without glue code.
@@ -6,7 +6,9 @@ This file is the contract every repository of the suite follows. It lives in `ba
 from the `AGENTS.md` of every other repository. A change here is a change for the whole suite: open an issue in
 this repository first.
 
-Status: decisions D1–D12 accepted by the operator on 2026-12-06 (recorded in each repository's `docs/DECISIONS.md`).
+Status: decisions D1–D12 accepted by the operator on 2026-12-06, amended the same day by G1–G5 (recorded in each
+repository's `docs/DECISIONS.md`). The suite is published by the GitHub organization `gcp-backstage-plugins`.
+Belayline is only the agentic harness the repositories follow (`.harness/`), not the suite's name (G4).
 
 ## 1. The repositories
 
@@ -30,12 +32,13 @@ not back-ported to the Go code.
 
 ## 2. Packages and names
 
-- npm scope **`@belayline`** (proposal, D4/D5; renaming before the first publication is a search and replace).
-- Package names: `@belayline/backstage-plugin-<id>` (frontend), `-backend`, `-common`, `-node` (backend library),
-  `-react` (frontend library), `@belayline/backstage-plugin-scaffolder-backend-module-<id>` (Scaffolder actions).
+- npm scope **`@gcp-backstage`** (G4, replaces the `@belayline` proposal of D4). gcp-core renamed first and ships the
+  rename in a pin; each plugin switches its scope at that pin bump, outside `.harness/`.
+- Package names: `@gcp-backstage/backstage-plugin-<id>` (frontend), `-backend`, `-common`, `-node` (backend library),
+  `-react` (frontend library), `@gcp-backstage/backstage-plugin-scaffolder-backend-module-<id>` (Scaffolder actions).
 - Every package: `"license": "Apache-2.0"`, `backstage.role` set, `backstage.pluginId` set, `publishConfig.access: public`.
 - Until npm publication (D5), a plugin repository consumes `gcp-core` packages through a Yarn 4 git dependency pinned to
-  a commit: `git+https://github.com/francoisgn/backstage-gcp-core-specs.git#workspace=@belayline/backstage-plugin-gcp-core-node&commit=<sha>`.
+  a commit: `git+https://github.com/francoisgn/backstage-gcp-core-specs.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-node&commit=<sha>`.
   A bump of that commit is a normal PR.
 
 ## 3. Platform targets
@@ -117,7 +120,7 @@ Every plugin repository ships, as a public contract changed backward compatibly:
 
 ## 7. Upstream first (forks and adopters)
 
-Every repository's `AGENTS.md` carries the fork section of Belayline, with `Upstream issues: ask` (operator decision
+Every repository's `AGENTS.md` carries the fork section of the Belayline harness, with `Upstream issues: ask` (operator decision
 Q8) and this rule, which agents read first: **a problem, a missing hook or a hard-coded value found while
 integrating is reported upstream (Fork change, bug or feature form) before any local patch; a local patch without
 an upstream issue is a defect of the integration.** `HOW_TO_INTEGRATE.md` ends with that step.
@@ -137,10 +140,12 @@ accent, Roboto / Roboto Mono for banners, **Excalifont** for diagrams (Excalidra
 | apigee-explorer | `#9BF0E1` (teal) | matrix (existing) |
 
 Banner 1280×320 (`docs/assets/banner.{html,png}`), social preview 1280×640 (`docs/assets/social-preview.{html,png}`),
-generated from HTML with Playwright; no logo or brand mark of Backstage, Google or their products, names used
-nominatively ("plug-in for Backstage").
+generated from HTML with Playwright by `docs/suite/brand/_build/build.js` (sources and images in `docs/suite/brand/`,
+rules in `docs/suite/brand/suite/BRAND.md`); no logo or brand mark of Backstage, Google or their products, names used
+nominatively ("plug-in for Backstage"). The suite mark reads "GCP Backstage Plugins"; the images never say
+"Belayline" (G4).
 
-## 9. README (Belayline README standard + suite additions)
+## 9. README (Belayline harness README standard + suite additions)
 
 Header badges: CI, Backstage version, TypeScript, Google Cloud product, status, AGENTS.md, licence, **Contributions
 welcome**, **Buy Me a Coffee** (`https://buymeacoffee.com/francoisgn`). Then banner, one-sentence description, TL;DR,
@@ -154,3 +159,7 @@ Milestones M1–M4 of each spec are epics (`type: epic`, `LOT-NNN`), tasks are s
 (TDD) and definition of done. Order: `gcp-core` M1 (contracts and simulators) unblocks the four plugins, which then
 run in parallel. A deviation from a spec is an ADR plus an operator decision in `docs/DECISIONS.md`, never a silent
 change.
+
+Merge policy (G2): one draft PR per repository, from the session branch to `master`. Agents keep pushing to the
+session branch, never merge and never change a PR's state; the orchestrator moves it to Ready and merges it once
+every review verdict is APPROVED and CI is green.

@@ -22,7 +22,7 @@ factory ([Services](https://backstage.io/docs/backend-system/architecture/servic
 
 ## Decision
 
-- `gcpCoreServiceRef` (`createServiceRef<GcpCoreService>`, id `belayline.gcp-core`, scope `plugin`) with a default
+- `gcpCoreServiceRef` (`createServiceRef<GcpCoreService>`, id `gcp-backstage.gcp-core`, scope `plugin`) with a default
   factory: no registration is needed, and every plugin of the backend receives the same instance (built in
   `createRootContext`), so the project access cache is shared.
 - The spec's three extension points become fields of the service: `projects` (`GcpProjectAccessResolver`), `itsm`

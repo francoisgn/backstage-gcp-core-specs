@@ -16,7 +16,7 @@ Skills: `/intent`, `/lot-start`, `/lot-finish`, `/local-check`, `/review-round`,
 <!-- harness:end harness -->
 
 ## The project
-Apache-2.0 shared foundation of the Belayline GCP plugin suite for Backstage (SUITE.md §4, ADR 0001, ADR 0003): a
+Apache-2.0 shared foundation of the GCP plugin suite for Backstage (SUITE.md §4, ADR 0001, ADR 0003): a
 Backstage service `gcpCoreServiceRef` (ADC auth, project access resolvers, ITSM, GitOps, directory, notifications,
 Google clients with simulated twins) plus helpers. Four packages, yarn workspace `plugins/*`:
 `plugins/gcp-core-common` (isomorphic contracts), `plugins/gcp-core-node` (backend library, the service),
@@ -32,7 +32,7 @@ Google clients with simulated twins) plus helpers. Four packages, yarn workspace
   `yarn install --immutable && yarn tsc && yarn lint && yarn test --coverage && yarn build && yarn check:generated`.
   Integration tests need PostgreSQL 16: `bash scripts/with-test-postgres.sh yarn test` starts a throwaway cluster
   (or set `BACKSTAGE_TEST_DATABASE_POSTGRES16_CONNECTION_STRING`); never SQLite. `yarn test` count must be > 0.
-- Per package: `yarn workspace @belayline/backstage-plugin-gcp-core-<common|node|backend|react> test|lint|build`.
+- Per package: `yarn workspace @gcp-backstage/backstage-plugin-gcp-core-<common|node|backend|react> test|lint|build`.
 - Git-dependency packaging (ADR 0004): `prepack` builds each package; check a change to it by installing the package
   as a git dependency pinned to a pushed commit in a throwaway Yarn 4 project.
 - Linux container is enough; nothing here needs a Mac.

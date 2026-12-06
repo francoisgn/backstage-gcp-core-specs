@@ -11,7 +11,7 @@
   "id": "t",
   "x": 40,
   "y": 20,
-  "text": "gcp-core: shared foundation of the Belayline GCP suite for Backstage",
+  "text": "gcp-core: shared foundation of the GCP plugin suite for Backstage",
   "fontSize": 30,
   "strokeColor": "#1e1e1e",
   "fontFamily": 5

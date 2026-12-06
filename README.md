@@ -1,6 +1,6 @@
 # backstage-gcp-core
 
-![gcp-core, the shared foundation of the Belayline GCP plug-ins for Backstage: one answer to "which Google Cloud projects can this person see or configure?", ADC auth, ITSM, GitOps, shadow writes and audit](docs/assets/banner.png)
+![gcp-core, the shared foundation of the GCP plugin suite for Backstage: one answer to "which Google Cloud projects can this person see or configure?", ADC auth, ITSM, GitOps, shadow writes and audit](docs/assets/banner.png)
 
 [![CI](https://github.com/francoisgn/backstage-gcp-core-specs/actions/workflows/ci.yml/badge.svg)](https://github.com/francoisgn/backstage-gcp-core-specs/actions/workflows/ci.yml)
 ![Backstage](https://img.shields.io/badge/Backstage-1.57.4-9BF0E1?logo=backstage&logoColor=black)
@@ -12,7 +12,7 @@
 [![Contributions welcome](https://img.shields.io/badge/contributions-welcome-brightgreen)](CONTRIBUTING.md)
 [![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-francoisgn-FFDD00?logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/francoisgn)
 
-> **The shared foundation of the Belayline Google Cloud governance plug-ins for Backstage.** One answer to "which GCP
+> **The shared foundation of the GCP plugin suite for Backstage (Google Cloud governance).** One answer to "which GCP
 > projects can the signed-in user view or configure, and at which level?", keyless Google authentication, ITSM and
 > GitOps hooks, shadow writes, audit, CSV and a small React kit, so that every plugin of the suite behaves the same.
 
@@ -48,10 +48,10 @@ Source: [`docs/diagrams/architecture.json`](docs/diagrams/architecture.json) (Ex
 
 | Package | Role | What it holds |
 |---|---|---|
-| `@belayline/backstage-plugin-gcp-core-common` | isomorphic | types, access levels, `gcp.core.*` permissions, error envelope, CSV sanitizer, Zod contracts |
-| `@belayline/backstage-plugin-gcp-core-node` | backend library | `gcpCoreServiceRef`, resolvers, clients and their simulated twins, helpers |
-| `@belayline/backstage-plugin-gcp-core-backend` | backend plugin (optional) | REST `/api/gcp-core/v1`: health, my projects |
-| `@belayline/backstage-plugin-gcp-core-react` | frontend library | `ProjectPicker`, `KpiTile`, `AuditLogTable`, `StatusChip`, `CsvExportButton`, theme tokens |
+| `@gcp-backstage/backstage-plugin-gcp-core-common` | isomorphic | types, access levels, `gcp.core.*` permissions, error envelope, CSV sanitizer, Zod contracts |
+| `@gcp-backstage/backstage-plugin-gcp-core-node` | backend library | `gcpCoreServiceRef`, resolvers, clients and their simulated twins, helpers |
+| `@gcp-backstage/backstage-plugin-gcp-core-backend` | backend plugin (optional) | REST `/api/gcp-core/v1`: health, my projects |
+| `@gcp-backstage/backstage-plugin-gcp-core-react` | frontend library | `ProjectPicker`, `KpiTile`, `AuditLogTable`, `StatusChip`, `CsvExportButton`, theme tokens |
 
 ## Progress
 
@@ -74,11 +74,11 @@ to a commit, in the workspace that uses them **and** in the root `resolutions` (
 ```json
 {
   "dependencies": {
-    "@belayline/backstage-plugin-gcp-core-node": "git+https://github.com/francoisgn/backstage-gcp-core-specs.git#workspace=@belayline/backstage-plugin-gcp-core-node&commit=<sha>"
+    "@gcp-backstage/backstage-plugin-gcp-core-node": "git+https://github.com/francoisgn/backstage-gcp-core-specs.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-node&commit=<sha>"
   },
   "resolutions": {
-    "@belayline/backstage-plugin-gcp-core-common": "git+https://github.com/francoisgn/backstage-gcp-core-specs.git#workspace=@belayline/backstage-plugin-gcp-core-common&commit=<sha>",
-    "@belayline/backstage-plugin-gcp-core-node": "git+https://github.com/francoisgn/backstage-gcp-core-specs.git#workspace=@belayline/backstage-plugin-gcp-core-node&commit=<sha>"
+    "@gcp-backstage/backstage-plugin-gcp-core-common": "git+https://github.com/francoisgn/backstage-gcp-core-specs.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-common&commit=<sha>",
+    "@gcp-backstage/backstage-plugin-gcp-core-node": "git+https://github.com/francoisgn/backstage-gcp-core-specs.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-node&commit=<sha>"
   }
 }
 ```
@@ -86,7 +86,7 @@ to a commit, in the workspace that uses them **and** in the root `resolutions` (
 Then, in a backend plugin:
 
 ```ts
-import { gcpCoreServiceRef, shadowWrite } from '@belayline/backstage-plugin-gcp-core-node';
+import { gcpCoreServiceRef, shadowWrite } from '@gcp-backstage/backstage-plugin-gcp-core-node';
 
 env.registerInit({
   deps: { gcpCore: gcpCoreServiceRef, logger: coreServices.logger },

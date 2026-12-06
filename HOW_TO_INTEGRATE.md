@@ -56,7 +56,7 @@ Until npm publication (D5), in the adopter's backend and app packages, and the *
 `resolutions`** for every gcp-core package used, directly or transitively (ADR 0004):
 
 ```json
-"@belayline/backstage-plugin-gcp-core-node": "git+https://github.com/francoisgn/backstage-gcp-core-specs.git#workspace=@belayline/backstage-plugin-gcp-core-node&commit=<sha>"
+"@gcp-backstage/backstage-plugin-gcp-core-node": "git+https://github.com/francoisgn/backstage-gcp-core-specs.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-node&commit=<sha>"
 ```
 
 Use the commit pinned by the suite plugin you install, or the latest commit of `master`.
