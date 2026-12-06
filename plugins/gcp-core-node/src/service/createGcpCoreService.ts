@@ -111,12 +111,13 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
   const telemetry = o.telemetry ?? createInMemoryTelemetryRecorder({ maxEvents: 10_000 });
   setInterval(() => void telemetry.purge().catch(() => undefined), 6 * 3600_000).unref();
   const seams = { telemetry, ...(options.fetch ? { fetch: options.fetch } : {}) };
-  // The ADC token goes to Google API hosts only, over https (GcpCoreService.http is also used by the plugins).
+  // The ADC token goes to Google API hosts only, over https in every environment (no plain-http localhost exception:
+  // no Google API host is local). GcpCoreService.http is also used by the plugins.
   const http = createGcpHttpClient({
     auth,
     ...seams,
     allowedHosts: isGoogleApiHost,
-    production: (options.nodeEnv ?? process.env.NODE_ENV) === 'production',
+    production: true,
   });
 
   const clients: GcpCoreService['clients'] = {

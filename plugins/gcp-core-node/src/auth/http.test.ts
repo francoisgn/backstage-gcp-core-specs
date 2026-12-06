@@ -1,6 +1,6 @@
 import { GcpCoreError } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import { createSimulatedAuth } from './adc';
-import { createGcpHttpClient, FetchLike } from './http';
+import { createGcpHttpClient, FetchLike, isGoogleApiHost } from './http';
 import { createInMemoryTelemetryRecorder } from '../helpers/telemetry';
 
 const response = (status: number, body = '') => ({
@@ -203,5 +203,38 @@ describe('where credentials may be sent', () => {
     await expect(c.request({ url: 'https://googleapis.com.evil.example.com/x', target: 't', operation: 'o' })).rejects.toMatchObject({ code: 'CONFIG_INVALID' });
     expect(fetch).toHaveBeenCalledTimes(1);
   });
+
+  it('outside production, plain http is allowed to localhost only, and userinfo never', async () => {
+    const getRequestHeaders = jest.fn(async () => ({ authorization: 'Bearer secret' }));
+    const auth = { mode: 't', getAccessToken: async () => 'secret', getRequestHeaders };
+    const fetch = jest.fn(ok);
+    for (const production of [false, true]) {
+      for (const url of ['http://evil.example.com/x', 'http://localhost.evil.example.com/x', 'https://u:p@x.googleapis.com/x', 'https://u@x.googleapis.com/x', 'https://:p@x.googleapis.com/x']) {
+        await expect(createGcpHttpClient({ auth, fetch, production }).request({ url, target: 't', operation: 'o' })).rejects.toMatchObject({ code: 'CONFIG_INVALID' });
+      }
+    }
+    expect(getRequestHeaders).not.toHaveBeenCalled();
+    expect(fetch).not.toHaveBeenCalled();
+    for (const url of ['http://127.0.0.1:7007/x', 'http://[::1]:7007/x']) {
+      await createGcpHttpClient({ auth, fetch, production: false }).request({ url, target: 't', operation: 'o' });
+    }
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
 });
 
+describe('isGoogleApiHost', () => {
+  it.each([
+    ['googleapis.com', true],
+    ['serviceusage.googleapis.com', true],
+    ['a.b.googleapis.com', true],
+    ['evilgoogleapis.com', false],
+    ['googleapis.com.evil.example', false],
+    ['x.googleapis.com.evil.example', false],
+    ['x.googleapis.com-evil.example', false],
+    ['googleapis.co', false],
+    ['evil.example', false],
+    ['', false],
+  ])('%s -> %s', (host, want) => {
+    expect(isGoogleApiHost(host)).toBe(want);
+  });
+});

@@ -93,6 +93,11 @@ describe('trusted values inside user text (finding: plugin fields were altered)'
     expect(inertLine('demo-project-001', 50)).not.toBe('demo-project-001');
   });
 
+  it('only a whole token is kept: a longer token that starts with a trusted value is user text', () => {
+    expect(inertLine('see demo-project-0012', 100, keep)).toBe(inertLine('see demo-project-0012', 100));
+    expect(inertLine('see xdemo-project-001', 100, keep)).toBe(inertLine('see xdemo-project-001', 100));
+  });
+
   it('ISO dates and timestamps are left as they are', () => {
     for (const d of ['2026-12-06', '2026-12-06T10:15:00Z', '2026-12-06T10:15:00.123+01:00']) {
       expect(inertLine(`Expires on ${d}.`, 100)).toBe(`Expires on ${d}.`);

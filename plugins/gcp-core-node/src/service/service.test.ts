@@ -390,7 +390,25 @@ describe('call telemetry', () => {
     const core = createGcpCoreService({ config: new ConfigReader({}), logger: mockServices.logger.mock(), overrides: { auth: createSimulatedAuth() }, fetch });
     await core.http.request({ url: 'https://serviceusage.googleapis.com/v1/x', target: 't', operation: 'o' });
     await expect(core.http.request({ url: 'https://hooks.example.com/x', target: 't', operation: 'o' })).rejects.toMatchObject({ code: 'CONFIG_INVALID' });
+    for (const url of [
+      'https://evilgoogleapis.com/x',
+      'https://googleapis.com.evil.example/x',
+      'https://x.googleapis.com.evil.example/x',
+      'https://x.googleapis.com@evil.example/x',
+      'https://evil.example#.googleapis.com',
+      'https://evil.example\\.googleapis.com/x',
+      'http://serviceusage.googleapis.com/x',
+    ]) {
+      await expect(core.http.request({ url, target: 't', operation: 'o' })).rejects.toMatchObject({ code: 'CONFIG_INVALID' });
+    }
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('the shared Google client never sends the token in clear, even to localhost outside production', async () => {
+    const fetch = jest.fn(async () => ({ status: 200, ok: true, text: async () => '{}' }));
+    const core = createGcpCoreService({ config: new ConfigReader({}), logger: mockServices.logger.mock(), overrides: { auth: createSimulatedAuth() }, fetch, nodeEnv: 'development' });
+    await expect(core.http.request({ url: 'http://localhost:7007/x', target: 't', operation: 'o' })).rejects.toThrow(/only https/);
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it('purge refuses a retention that is not a number of days', async () => {
