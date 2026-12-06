@@ -1,7 +1,7 @@
 import type { FetchLike } from '../auth/http';
 import { deleteFileMutation, jsonFileMutation, replaceFileMutation } from './mutations';
 import { createGithubGitOpsProvider, createGitlabGitOpsProvider } from './real';
-import { expectInert, HOSTILE } from '../helpers/inertText.testUtils';
+import { expectInert, HOSTILE, SKIP_DIRECTIVE } from '../helpers/inertText.testUtils';
 
 // A script URL a hostile provider could return (built so linters do not flag the test itself).
 const SCRIPT_URL = ['java', 'script:alert(1)'].join('');
@@ -257,6 +257,15 @@ describe('GitHub GitOps provider', () => {
       });
       expect(seen).toHaveLength(0);
     }
+  });
+
+  it('a title used as the commit message is one line, without trailers', async () => {
+    const { fetch, seen } = host(route);
+    const g = createGithubGitOpsProvider({ token: 'ghp', shadowMode: false, fetch });
+    await g.openChangeRequest({ ...input, repository: 'o/iac', title: 'Allow x\n\n\nskip-checks: true\nCo-authored-by: A <a@example.com>', mutations: [replaceFileMutation('env/a.json', '{}\n')] });
+    const message: string = seen.find(s => s.method === 'POST' && s.url.pathname === `${R}/git/commits`)!.body.message;
+    expect(message).not.toContain('\n');
+    expect(message).not.toMatch(SKIP_DIRECTIVE);
   });
 
   it('plugin fields stay intact in the title, commit message and requester line', async () => {

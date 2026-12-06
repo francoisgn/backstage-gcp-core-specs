@@ -1,5 +1,5 @@
 import { inertBlock, inertLine, inertText } from './inertText';
-import { expectInert, GITLAB_DEFAULT_CLOSING, HOSTILE, ISSUE_REFERENCE } from './inertText.testUtils';
+import { expectInert, GITLAB_DEFAULT_CLOSING, HOSTILE, ISSUE_REFERENCE, SKIP_DIRECTIVE, TRAILER_LINE } from './inertText.testUtils';
 
 describe('inert user text (forge quick actions, mentions, references)', () => {
   it('a block is fenced, neutralised and capped', () => {
@@ -120,5 +120,59 @@ describe('trusted values inside user text (finding: plugin fields were altered)'
     expectInert(out, 4000);
     expect(out).toContain('Please review');
     expectInert(inertText(HOSTILE, 4000, keep), 4000);
+  });
+});
+
+describe('pipeline skips, draft markers, trailers and other references', () => {
+  it.each([
+    '[skip ci] tidy',
+    '[ci skip] tidy',
+    '[SKIP CI] tidy',
+    '[ci-skip] tidy',
+    '[skip_ci] tidy',
+    '[no ci] tidy',
+    '[skip actions] tidy',
+    '[actions skip] tidy',
+    'tidy\n\n\nskip-checks: true',
+    'tidy\n\n\nskip-checks:true',
+  ])('%j cannot skip a pipeline', text => {
+    expect(text).toMatch(SKIP_DIRECTIVE);
+    for (const out of [inertLine(text, 200), inertText(text, 200), inertBlock(text, 300)]) expect(out).not.toMatch(SKIP_DIRECTIVE);
+  });
+
+  it.each(['[Draft] x', 'Draft: x', '(Draft) x', 'draft: x', '  [draft] x', 'fixup! x', 'Fixup! x'])('%j cannot mark a draft', text => {
+    for (const out of [inertLine(text, 200), inertText(text, 200)]) {
+      expect(out).not.toMatch(/^\s*(?:\[draft\]|\(draft\)|draft:|fixup!)/i);
+      expectInert(out, 200);
+    }
+  });
+
+  it('no line of user text reads as a git trailer', () => {
+    const text = 'Subject\n\nCo-authored-by: Someone <someone@example.com>\nChangelog: added\n  Signed-off-by : x';
+    expect(text).toMatch(TRAILER_LINE);
+    expect(inertText(text, 300)).not.toMatch(TRAILER_LINE);
+    expect(inertLine('Changelog: added', 100)).not.toMatch(TRAILER_LINE);
+  });
+
+  it.each(['@.hidden-user', 'epic &12', 'snippet $12', 'milestone %12'])('%j forms no reference', text => {
+    const out = inertLine(text, 100);
+    expect(out).not.toBe(text);
+    expectInert(out, 100);
+  });
+
+  it('a Jira link keeps neither its opening bracket nor its pipe', () => {
+    expect(inertLine('[a|b]', 50)).toBe('[\u200Ba\u200B|b]');
+    expect(inertLine('a|b', 50)).toBe('a\u200B|b');
+  });
+
+  it('a URL in user text is not a link', () => {
+    expect(inertLine('see https://evil.example.com/x', 100)).not.toContain('://');
+  });
+
+  it('C1 controls are dropped and line separators end a line', () => {
+    expect(inertLine('a\u0085b\u009Bc', 50)).toBe('abc');
+    expect(inertLine('a\u2028/merge\u2029b', 50)).not.toMatch(/[\u2028\u2029]/);
+    expect(inertText('a\u2028/merge', 50).split('\n')).toHaveLength(2);
+    expectInert(inertText('a\u2028/merge', 50), 50);
   });
 });

@@ -57,8 +57,9 @@ function titleOf(input: GitOpsChangeRequestInput, keep: string[]): string {
   return inertLine(input.title, 255, keep);
 }
 
+/** The commit message: the plugin's multi-line message, or else the title as a one-line subject. */
 function commitMessage(input: GitOpsChangeRequestInput, keep: string[]): string {
-  return inertText(input.commitMessage ?? input.title, 4000, keep);
+  return input.commitMessage === undefined ? titleOf(input, keep) : inertText(input.commitMessage, 4000, keep);
 }
 
 const notFound = (err: unknown) => (err as GcpCoreError)?.code === 'NOT_FOUND';
