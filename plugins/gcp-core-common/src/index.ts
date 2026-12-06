@@ -13,3 +13,4 @@ export * from './errors';
 export * from './permissions';
 export * from './types';
 export * from './redact';
+export * from './configSchema';
