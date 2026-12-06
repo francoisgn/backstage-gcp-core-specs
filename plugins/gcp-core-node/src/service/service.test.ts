@@ -210,7 +210,7 @@ describe('real modes (LOT-002)', () => {
     const seen: GcpCoreService[] = [];
     await startTestBackend({
       features: [
-        mockServices.rootConfig.factory({ data: { gcpCore: { accessResolver: { mode: 'backstage-catalog' } } } }),
+        mockServices.rootConfig.factory({ data: { gcpCore: { accessResolver: { mode: 'backstage-catalog', catalog: { kinds: ['Component'], ownerLevel: 'configure' } } } } }),
         catalogServiceMock.factory({
           entities: [
             {

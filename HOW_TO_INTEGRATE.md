@@ -39,7 +39,7 @@ Choosing `accessResolver.mode` (one, or several in `composite`: a project gets t
 |---|---|---|
 | `gcp-iam` | IAM bindings of the user and their groups on projects, ancestor folders and the organization (`gcpIam.readRoles`, `configureRoles`; `platformAdminGroups` = `admin` everywhere; conditional bindings are ignored) | `gcpIam.searchScope`, Cloud Asset viewer and browser on it |
 | `cloud-identity-group` | Group naming (`groupPattern.configurePattern` / `readPattern`, `{project}` = project id) and explicit `groupPattern.mappings` (projects or folders) | browser on the scope; Cloud Identity group reads when `expandGroups` is true |
-| `backstage-catalog` | `spec.owner` of entities annotated `gcp.cloud.google.com/project-id` (several ids: comma-separated) gets `catalog.ownerLevel`; others get `catalog.othersLevel` (default `none`) | catalog ownership kept up to date |
+| `backstage-catalog` | `spec.owner` of entities of `catalog.kinds` (default `Resource`) annotated `gcp.cloud.google.com/project-id` (several ids: comma-separated) gets `catalog.ownerLevel` (default `read`); others get `catalog.othersLevel` (default `none`); ids outside the inventory are ignored. Whoever can register an entity of these kinds can claim a project: allow those kinds only from trusted locations (catalog rules) | catalog ownership kept up to date, catalog rules restricting the kinds |
 
 Group membership is proven by Cloud Identity only. The e-mails of the user's catalog Group entities count only with
 `accessResolver.trustCatalogGroups: true`; set it only if nobody but your organization sync can create or edit

@@ -47,7 +47,8 @@ gcpCore:
       expandGroups: true
     catalog:
       annotation: gcp.cloud.google.com/project-id
-      ownerLevel: configure
+      kinds: [Resource] # only kinds that trusted locations provide: whoever registers one can claim a project
+      ownerLevel: read # default read; configure or admin only when you set it
       othersLevel: none # none | read
     simulated:
       adminPrincipals: [platform-admins@example.com]

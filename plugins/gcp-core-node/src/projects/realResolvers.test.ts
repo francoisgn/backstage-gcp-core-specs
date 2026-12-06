@@ -177,29 +177,35 @@ describe('cloud-identity-group resolver', () => {
 describe('backstage-catalog resolver', () => {
   const entities = [
     { kind: 'Component', metadata: { name: 'pay', namespace: 'default', title: 'Payments', annotations: { 'gcp.cloud.google.com/project-id': 'demo-payments-dev, demo-payments-prd' } }, spec: { owner: 'team-payments' } },
-    { kind: 'Resource', metadata: { name: 'ext', namespace: 'ops', annotations: { 'gcp.cloud.google.com/project-id': 'demo-project-1' } }, spec: { owner: 'user:default/Alice' } },
+    { kind: 'Resource', metadata: { name: 'search', namespace: 'ops', annotations: { 'gcp.cloud.google.com/project-id': 'demo-search-dev' } }, spec: { owner: 'user:default/Alice' } },
+    { kind: 'Resource', metadata: { name: 'ghost', namespace: 'ops', annotations: { 'gcp.cloud.google.com/project-id': 'demo-project-1' } }, spec: { owner: 'user:default/Alice' } },
   ];
   const catalog = { listAnnotated: async (annotation: string) => entities.filter(e => (e.metadata.annotations as any)[annotation]) };
 
-  it('gives the owner level to members of the owner group and to the owning user', async () => {
+  it('by default: Resource entities only, owner gets read, ids outside the inventory are dropped', async () => {
     const r = createBackstageCatalogResolver({ catalog, inventory });
+    expect(await r.listUserProjects('dev@example.com', ['group:default/team-payments'])).toEqual([]);
+    const alice = await r.listUserProjects('alice@example.com', ['user:default/alice']);
+    expect(alice.map(p => [p.projectId, p.accessLevel, p.accessSource])).toEqual([['demo-search-dev', 'read', 'backstage-catalog']]);
+  });
+
+  it('configured kinds and an explicit owner level', async () => {
+    const r = createBackstageCatalogResolver({ catalog, inventory, kinds: ['component', 'Resource'], ownerLevel: 'configure' });
     const team = await r.listUserProjects('dev@example.com', ['group:default/team-payments']);
     expect(team.map(p => [p.projectId, p.accessLevel, p.displayName])).toEqual([
       ['demo-payments-dev', 'configure', 'Payments (dev)'],
       ['demo-payments-prd', 'configure', 'Payments (prod)'],
     ]);
-    const alice = await r.listUserProjects('alice@example.com', ['user:default/alice']);
-    expect(alice).toEqual([expect.objectContaining({ projectId: 'demo-project-1', displayName: 'demo-project-1', accessSource: 'backstage-catalog' })]);
     expect(await r.listUserProjects('stranger@example.com', ['group:default/other'])).toEqual([]);
   });
 
-  it('can give read to everyone else and another owner level', async () => {
-    const r = createBackstageCatalogResolver({ catalog, inventory, ownerLevel: 'admin', othersLevel: 'read' });
+  it('can give read to everyone else', async () => {
+    const r = createBackstageCatalogResolver({ catalog, inventory, kinds: ['Component', 'Resource'], ownerLevel: 'admin', othersLevel: 'read' });
     const out = await r.listUserProjects('x@example.com', ['group:default/team-payments']);
     expect(out.map(p => [p.projectId, p.accessLevel])).toEqual([
       ['demo-payments-dev', 'admin'],
       ['demo-payments-prd', 'admin'],
-      ['demo-project-1', 'read'],
+      ['demo-search-dev', 'read'],
     ]);
   });
 });

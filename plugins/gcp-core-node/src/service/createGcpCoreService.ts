@@ -180,6 +180,7 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
         catalog: catalogSource,
         inventory,
         annotation: ar?.getOptionalString('catalog.annotation'),
+        kinds: ar?.getOptionalStringArray('catalog.kinds'),
         ownerLevel: levelKey(ar, 'catalog.ownerLevel', 'catalog.ownerLevel') as ProjectAccessLevel | undefined,
         othersLevel: levelKey(ar, 'catalog.othersLevel', 'catalog.othersLevel', ['none', 'read']) as 'none' | 'read' | undefined,
       });

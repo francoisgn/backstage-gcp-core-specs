@@ -24,11 +24,13 @@ export interface CatalogProjectSource {
 /** Options of the `backstage-catalog` resolver. */
 export interface BackstageCatalogResolverOptions {
   catalog: CatalogProjectSource;
-  /** Gives display names and folders to the projects it knows; others keep the entity's data. */
-  inventory?: ProjectInventory;
+  /** Only project ids present in the inventory are returned (an annotation cannot point outside it). */
+  inventory: ProjectInventory;
+  /** Entity kinds read (case-insensitive); default `['Resource']`. */
+  kinds?: string[];
   /** Default `gcp.cloud.google.com/project-id`; the value may list several ids separated by commas. */
   annotation?: string;
-  /** Level of the owner (user, or members of the owner group); default `configure`. */
+  /** Level of the owner (user, or members of the owner group); default `read`: `configure` and `admin` must be set explicitly. */
   ownerLevel?: ProjectAccessLevel;
   /** Level of everyone else; default `none`. */
   othersLevel?: ProjectAccessLevel | 'none';
@@ -46,19 +48,24 @@ function ownerRef(entity: AnnotatedEntity): string | undefined {
 }
 
 /**
- * `backstage-catalog` (spec §3.1): entities annotated with the project id give `ownerLevel` to their `spec.owner`
+ * `backstage-catalog` (spec §3.1): entities of the configured kinds annotated with the project id give `ownerLevel`
+ * (default `read`) to their `spec.owner`; ids absent from the inventory are ignored. Trust model: whoever can register
+ * an entity of these kinds can claim a project, so restrict the kinds to what only trusted locations provide.
+ * Owner: `spec.owner`
  * (https://backstage.io/docs/features/software-catalog/descriptor-format#specowner-required): the user when the owner
  * is the user, or any member of the owner group, matched against the user's ownership refs (`userGroups`).
  */
 export function createBackstageCatalogResolver(options: BackstageCatalogResolverOptions): GcpProjectAccessResolver {
   const annotation = options.annotation ?? GCP_PROJECT_ID_ANNOTATION;
-  const ownerLevel = options.ownerLevel ?? 'configure';
+  const ownerLevel = options.ownerLevel ?? 'read';
+  const kinds = new Set((options.kinds ?? ['Resource']).map(k => k.toLowerCase()));
   const othersLevel = options.othersLevel ?? 'none';
 
   return resolverFromLister('backstage-catalog', async (_email, userGroups) => {
     const refs = new Set(userGroups.filter(g => g.includes('/')));
     const levels = new Map<string, { level: ProjectAccessLevel; title?: string }>();
     for (const entity of await options.catalog.listAnnotated(annotation)) {
+      if (!kinds.has(String(entity.kind).toLowerCase())) continue;
       const owner = ownerRef(entity);
       const level = owner && refs.has(owner) ? ownerLevel : othersLevel;
       if (level === 'none') continue;
@@ -69,16 +76,14 @@ export function createBackstageCatalogResolver(options: BackstageCatalogResolver
       }
     }
     if (!levels.size) return [];
-    const known = new Map((options.inventory ? await options.inventory.listProjects() : []).map(p => [p.projectId, p]));
-    return [...levels.entries()]
-      .sort(([a], [b]) => a.localeCompare(b))
-      .map(([projectId, { level }]): ScopedGcpProject => {
-        const inv = known.get(projectId);
-        if (inv) {
-          const { organizationId: _org, ...p } = inv;
-          return { ...p, accessLevel: level, accessSource: 'backstage-catalog' };
-        }
-        return { projectId, displayName: projectId, labels: {}, accessLevel: level, accessSource: 'backstage-catalog' };
-      });
+    const known = new Map((await options.inventory.listProjects()).map(p => [p.projectId, p]));
+    const out: ScopedGcpProject[] = [];
+    for (const [projectId, { level }] of [...levels.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+      const inv = known.get(projectId);
+      if (!inv) continue;
+      const { organizationId: _org, ...p } = inv;
+      out.push({ ...p, accessLevel: level, accessSource: 'backstage-catalog' });
+    }
+    return out;
   });
 }

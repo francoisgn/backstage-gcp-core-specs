@@ -66,7 +66,12 @@ export interface Config {
       catalog?: {
         /** Default `gcp.cloud.google.com/project-id`. */
         annotation?: string;
-        /** Level granted to the owner group of the entity; default `configure`. */
+        /**
+         * Entity kinds read; default `['Resource']`. Whoever can register an entity of these kinds can claim a project:
+         * keep them to kinds only trusted locations provide. Ids absent from the inventory are ignored.
+         */
+        kinds?: string[];
+        /** Level granted to the owner of the entity; default `read` (`configure` or `admin` only when set here). */
         ownerLevel?: 'read' | 'configure' | 'admin';
         /** Level of everyone else on annotated projects; default `none`. */
         othersLevel?: 'none' | 'read';
