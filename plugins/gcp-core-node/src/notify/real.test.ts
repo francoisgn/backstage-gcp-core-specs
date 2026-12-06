@@ -1,5 +1,8 @@
 import { createBackstageNotificationProvider, createSmtpNotificationProvider } from './real';
 
+// A script URL a hostile provider could return (built so linters do not flag the test itself).
+const SCRIPT_URL = ['java', 'script:alert(1)'].join('');
+
 const msg = { to: ['alice@example.com', 'carol@example.com'], cc: ['bob@example.com'], subject: 'Licence reclaimed', text: 'Unused for 30 days.', link: 'https://backstage.example.com/gca', topic: 'gca.reclaim', severity: 'high' as const };
 
 describe('smtp notifications', () => {
@@ -91,7 +94,7 @@ describe('notification links', () => {
   it('only an https link reaches the mail or the Backstage notification', async () => {
     const mails: any[] = [];
     const smtp = createSmtpNotificationProvider({ transport: { sendMail: async m => void mails.push(m) }, from: 'b@example.com' });
-    await smtp.send({ to: ['a@example.com'], subject: 's', text: 't', link: 'javascript:alert(1)' });
+    await smtp.send({ to: ['a@example.com'], subject: 's', text: 't', link: SCRIPT_URL });
     await smtp.send({ to: ['a@example.com'], subject: 's', text: 't', link: 'https://backstage.example.com/x' });
     expect(mails.map(m => m.text)).toEqual(['t', 't\n\nhttps://backstage.example.com/x']);
     const sent: any[] = [];

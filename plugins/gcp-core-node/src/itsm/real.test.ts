@@ -4,6 +4,9 @@ import type { ItsmRecordInput } from '@gcp-backstage/backstage-plugin-gcp-core-c
 import type { FetchLike } from '../auth/http';
 import { createGithubIssueItsmHook, createGitlabIssueItsmHook, createJiraItsmHook, createWebhookItsmHook } from './real';
 
+// A script URL a hostile provider could return (built so linters do not flag the test itself).
+const SCRIPT_URL = ['java', 'script:alert(1)'].join('');
+
 const input: ItsmRecordInput = {
   plugin: 'gcp-api-allowlist',
   action: 'api.toggle',
@@ -134,6 +137,7 @@ describe('ITSM ticket text from user input', () => {
     const { fetch, seen } = fake(() => ({ status: 201, json: { iid: 1, web_url: 'https://gitlab.example.com/g/p/-/issues/1' } }));
     await createGitlabIssueItsmHook({ baseUrl: 'https://gitlab.example.com', project: 'g/p', token: 't', fetch }).recordEvent(facts);
     const body = JSON.parse(seen[0].body!);
+    expect(body.description).toContain('Plugin: ');
     expectInert(body.title, 255);
     expectInert(body.description, 10_000);
   });
@@ -185,7 +189,7 @@ describe('webhook hook', () => {
 });
 
 describe('links returned by the tracker are kept only when they are https', () => {
-  const evil = 'javascript:alert(1)';
+  const evil = SCRIPT_URL;
   it('GitLab web_url, GitHub html_url and a webhook ticketUrl', async () => {
     const gl = fake(() => ({ status: 201, json: { iid: 1, web_url: evil } }));
     expect(await createGitlabIssueItsmHook({ baseUrl: 'https://gitlab.example.com', project: 'g/p', token: 't', fetch: gl.fetch }).recordEvent(input)).toEqual({

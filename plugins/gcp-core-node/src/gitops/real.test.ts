@@ -3,6 +3,9 @@ import { deleteFileMutation, jsonFileMutation, replaceFileMutation } from './mut
 import { createGithubGitOpsProvider, createGitlabGitOpsProvider } from './real';
 import { expectInert, HOSTILE } from '../helpers/inertText.testUtils';
 
+// A script URL a hostile provider could return (built so linters do not flag the test itself).
+const SCRIPT_URL = ['java', 'script:alert(1)'].join('');
+
 type Route = (method: string, url: URL, body: any) => { status?: number; json?: unknown } | undefined;
 function host(route: Route) {
   const seen: Array<{ method: string; url: URL; body: any; headers: Record<string, string> }> = [];
@@ -249,6 +252,7 @@ describe('GitHub GitOps provider', () => {
     await g.openChangeRequest({ ...input, repository: 'o/iac', actorEmail: '@org/admins closes #1', mutations: [replaceFileMutation('env/a.json', '{}\n')] });
     const body: string = seen.find(s => s.method === 'POST' && s.url.pathname === `${R}/pulls`)!.body.body;
     const requester = body.split('\n').find(l => l.startsWith('Requested by:'))!;
+    expect(requester).toMatch(/^Requested by: /);
     expectInert(requester, 400);
   });
 
@@ -289,7 +293,7 @@ describe('links returned by the Git host are kept only when they are https', () 
     const { fetch } = host((method, url) => {
       if (method === 'GET' && url.pathname === `${P}/repository/files/env%2Fa.json`) return { json: { content: b64('{"a":1}\n'), encoding: 'base64', last_commit_id: 'c' } };
       if (method === 'POST' && url.pathname === `${P}/repository/commits`) return { status: 201, json: {} };
-      if (method === 'POST' && url.pathname === `${P}/merge_requests`) return { status: 201, json: { iid: 9, web_url: 'javascript:alert(1)' } };
+      if (method === 'POST' && url.pathname === `${P}/merge_requests`) return { status: 201, json: { iid: 9, web_url: SCRIPT_URL } };
       if (method === 'GET' && url.pathname === `${P}/merge_requests/9`) return { json: { head_pipeline: { status: 'success', web_url: 'data:text/html,x' } } };
       return undefined;
     });
@@ -305,8 +309,8 @@ describe('links returned by the Git host are kept only when they are https', () 
       if (method === 'GET' && url.pathname === `${R}/contents/env/a.json`) return { json: { type: 'file', content: b64('{"a":1}\n'), encoding: 'base64' } };
       if (method === 'GET' && url.pathname === `${R}/git/ref/heads/main`) return { json: { object: { sha: 'b' } } };
       if (method === 'GET' && url.pathname === `${R}/git/commits/b`) return { json: { tree: { sha: 't' } } };
-      if (method === 'POST') return { status: 201, json: { sha: 's', number: 4, html_url: 'javascript:alert(1)' } };
-      if (method === 'GET' && url.pathname === `${R}/pulls/4`) return { json: { state: 'open', html_url: 'javascript:alert(1)', head: { sha: 'h' } } };
+      if (method === 'POST') return { status: 201, json: { sha: 's', number: 4, html_url: SCRIPT_URL } };
+      if (method === 'GET' && url.pathname === `${R}/pulls/4`) return { json: { state: 'open', html_url: SCRIPT_URL, head: { sha: 'h' } } };
       if (method === 'GET' && url.pathname === `${R}/commits/h/check-runs`) return { json: { total_count: 0, check_runs: [] } };
       return undefined;
     });

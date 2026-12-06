@@ -36,6 +36,7 @@ describe('closing keywords, bidi controls and Jira markup', () => {
     'Close\t#7',
     'Resolved:\n#8',
   ])('%s cannot close an issue', text => {
+    expect(inertLine(text, 200)).not.toBe(text);
     expectInert(inertLine(text, 200), 200);
     expectInert(inertBlock(text, 400), 400);
   });

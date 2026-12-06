@@ -1,4 +1,20 @@
 // Shared by the provider tests: hostile user text and the check that a forge would not act on it.
+/**
+ * Issue references GitLab and GitHub recognise without a `#` or `!` sigil: full issue and work-item URLs, `GL-12`,
+ * `[issue:12]`, `[issue:group/project/12]`, external tracker keys and `GH-12`.
+ */
+export const ISSUE_REFERENCE = /:\/\/\S*\/(issues|work_items|pull)\/\d|\bGL-\d|\[issue:[\w./-]*\d|\b[A-Z][A-Z0-9_]+-\d/;
+
+/**
+ * Transcription, for tests, of GitLab's default closing pattern (keyword, optional colon, spaces, then references,
+ * the last alternative being an external tracker key `[A-Z][A-Z0-9_]+-\d+`). The page
+ * https://docs.gitlab.com/user/project/issues/managing_issues/#default-closing-pattern was not reachable from the
+ * session that wrote this: `%{issue_ref}` is widened here to every reference form above, so the test is stricter
+ * than GitLab.
+ */
+export const GITLAB_DEFAULT_CLOSING =
+  /\b(?:[Cc]los(?:e[sd]?|ing)|\b[Ff]ix(?:e[sd]|ing)?|\b[Rr]esolv(?:e[sd]?|ing)|\b[Ii]mplement(?:s|ed|ing)?)(:?) +(?:issues? +)?(?:#\d|[\w./-]+#\d|https?:\/\/\S+\/(?:issues|work_items)\/\d|GL-\d|\[issue:[\w./-]*\d|[A-Z][A-Z0-9_]+-\d)/;
+
 /** Text a forge would act on: quick action at a line start, mention, issue/MR reference, closing keyword. */
 export function expectInert(text: string, maxLength: number) {
   expect(text.length).toBeLessThanOrEqual(maxLength);
@@ -19,22 +35,6 @@ export function expectInert(text: string, maxLength: number) {
   expect(text).not.toMatch(/\uFEFF/);
   expect(text).not.toMatch(/(^|[^\w])@\//);
 }
-
-/**
- * Issue references GitLab and GitHub recognise without a `#` or `!` sigil: full issue and work-item URLs, `GL-12`,
- * `[issue:12]`, `[issue:group/project/12]`, external tracker keys and `GH-12`.
- */
-export const ISSUE_REFERENCE = /:\/\/\S*\/(issues|work_items|pull)\/\d|\bGL-\d|\[issue:[\w./-]*\d|\b[A-Z][A-Z0-9_]+-\d/;
-
-/**
- * Transcription, for tests, of GitLab's default closing pattern (keyword, optional colon, spaces, then references,
- * the last alternative being an external tracker key `[A-Z][A-Z0-9_]+-\d+`). The page
- * https://docs.gitlab.com/user/project/issues/managing_issues/#default-closing-pattern was not reachable from the
- * session that wrote this: `%{issue_ref}` is widened here to every reference form above, so the test is stricter
- * than GitLab.
- */
-export const GITLAB_DEFAULT_CLOSING =
-  /\b(?:[Cc]los(?:e[sd]?|ing)|\b[Ff]ix(?:e[sd]|ing)?|\b[Rr]esolv(?:e[sd]?|ing)|\b[Ii]mplement(?:s|ed|ing)?)(:?) +(?:issues? +)?(?:#\d|[\w./-]+#\d|https?:\/\/\S+\/(?:issues|work_items)\/\d|GL-\d|\[issue:[\w./-]*\d|[A-Z][A-Z0-9_]+-\d)/;
 
 export const HOSTILE = [
   'Please review',

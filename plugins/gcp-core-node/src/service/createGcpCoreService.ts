@@ -293,7 +293,8 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
   // Every provider that writes outside the process, built-in or override, goes through shadowWrite() (SUITE.md §5).
   const shadowCtx = { shadowMode: settings.shadowMode, logger, audit: o.audit };
   // Only a built-in local mode skips the boundary; an override is always wrapped, whatever its id.
-  const itsm = o.itsm ? shadowItsmHook(o.itsm, shadowCtx) : LOCAL_MODES.has(settings.itsmMode) ? itsmFor(settings.itsmMode) : shadowItsmHook(itsmFor(settings.itsmMode), shadowCtx);
+  const builtInItsm = () => (LOCAL_MODES.has(settings.itsmMode) ? itsmFor(settings.itsmMode) : shadowItsmHook(itsmFor(settings.itsmMode), shadowCtx));
+  const itsm = o.itsm ? shadowItsmHook(o.itsm, shadowCtx) : builtInItsm();
 
   const gitopsFor = (provider: string) => {
     if (provider === 'simulated') return createSimulatedGitOpsProvider({ shadowMode: settings.shadowMode });
@@ -370,11 +371,11 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
     }
     return notYet(`notifications mode "${mode}"`);
   };
-  const notifications = o.notifications
-    ? shadowNotificationProvider(o.notifications, shadowCtx)
-    : LOCAL_MODES.has(settings.notificationsMode)
-      ? notificationsFor(settings.notificationsMode)
-      : shadowNotificationProvider(notificationsFor(settings.notificationsMode), shadowCtx);
+  const builtInNotifications = () => {
+    const built = notificationsFor(settings.notificationsMode);
+    return LOCAL_MODES.has(settings.notificationsMode) ? built : shadowNotificationProvider(built, shadowCtx);
+  };
+  const notifications = o.notifications ? shadowNotificationProvider(o.notifications, shadowCtx) : builtInNotifications();
 
   const external = [
     o.itsm || !LOCAL_MODES.has(settings.itsmMode) ? 'itsm' : undefined,
