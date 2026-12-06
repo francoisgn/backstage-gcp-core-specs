@@ -3,6 +3,7 @@ import { createHeaderAuth } from '../auth/headerAuth';
 import { createGcpHttpClient, GcpHttpClient } from '../auth/http';
 import { githubHeaders, githubRepo, gitlabHeaders, HttpSeams } from '../itsm/real';
 import { inertBlock, inertLine, inertText } from '../helpers/inertText';
+import { safeLink } from '../helpers/safeLink';
 import { planMutations } from './mutations';
 import type { GcpGitOpsProvider, GitOpsChangeRequestInput, GitOpsFileVersion } from './types';
 
@@ -172,7 +173,7 @@ export function createGitlabGitOpsProvider(
       return {
         status: 'opened',
         files,
-        changeRequest: { repository: input.repository, id: String(created.iid), url: created.web_url ?? '', branch },
+        changeRequest: { repository: input.repository, id: String(created.iid), url: safeLink(created.web_url, options.baseUrl) ?? '', branch },
       };
     },
     async getChangeRequestState(ref) {
@@ -184,7 +185,8 @@ export function createGitlabGitOpsProvider(
     async getPipelineStatus(ref): Promise<PipelineStatus> {
       const p = (await mr(ref)).head_pipeline;
       if (!p) return { state: 'unknown' };
-      return { state: gitlabState(p.status), url: p.web_url, raw: p.status };
+      const url = safeLink(p.web_url, options.baseUrl);
+      return { state: gitlabState(p.status), ...(url ? { url } : {}), raw: p.status };
     },
   };
 }
@@ -312,7 +314,7 @@ export function createGithubGitOpsProvider(
         status: 'opened',
         files,
         ...(warnings.length ? { warnings } : {}),
-        changeRequest: { repository: input.repository, id: String(pr.number), url: pr.html_url ?? '', branch },
+        changeRequest: { repository: input.repository, id: String(pr.number), url: safeLink(pr.html_url) ?? '', branch },
       };
     },
     async getChangeRequestState(ref) {
@@ -323,6 +325,7 @@ export function createGithubGitOpsProvider(
     async getPipelineStatus(ref): Promise<PipelineStatus> {
       const p = await pull(ref);
       if (!p.head?.sha) return { state: 'unknown' };
+      const prUrl = safeLink(p.html_url);
       // Every page (`per_page` at most 100, `page` from 1, `total_count`), bounded to 10 pages.
       const list: Array<{ status?: string; conclusion?: string | null }> = [];
       for (let page = 1; page <= 10; page++) {
@@ -334,9 +337,9 @@ export function createGithubGitOpsProvider(
         const batch = runs.check_runs ?? [];
         list.push(...batch);
         if (batch.length < 100 || list.length >= (runs.total_count ?? 0)) break;
-        if (page === 10) return { state: 'unknown', url: p.html_url ? `${p.html_url}/checks` : undefined, raw: 'too many check runs' };
+        if (page === 10) return { state: 'unknown', url: prUrl ? `${prUrl}/checks` : undefined, raw: 'too many check runs' };
       }
-      return { state: githubState(list), url: p.html_url ? `${p.html_url}/checks` : undefined, raw: list.map(r => r.conclusion ?? r.status).join(',') };
+      return { state: githubState(list), url: prUrl ? `${prUrl}/checks` : undefined, raw: list.map(r => r.conclusion ?? r.status).join(',') };
     },
   };
 }

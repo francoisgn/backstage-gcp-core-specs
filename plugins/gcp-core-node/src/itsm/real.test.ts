@@ -183,3 +183,22 @@ describe('webhook hook', () => {
     });
   });
 });
+
+describe('links returned by the tracker are kept only when they are https', () => {
+  const evil = 'javascript:alert(1)';
+  it('GitLab web_url, GitHub html_url and a webhook ticketUrl', async () => {
+    const gl = fake(() => ({ status: 201, json: { iid: 1, web_url: evil } }));
+    expect(await createGitlabIssueItsmHook({ baseUrl: 'https://gitlab.example.com', project: 'g/p', token: 't', fetch: gl.fetch }).recordEvent(input)).toEqual({
+      status: 'recorded',
+      ticketKey: 'g/p#1',
+    });
+    const gh = fake(() => ({ status: 201, json: { number: 2, html_url: 'http://evil.example.com/x' } }));
+    expect((await createGithubIssueItsmHook({ repository: 'o/r', token: 't', fetch: gh.fetch }).recordEvent(input)).ticketUrl).toBeUndefined();
+    const gl2 = fake(() => ({ status: 201, json: { iid: 1 } }));
+    await createGitlabIssueItsmHook({ baseUrl: 'https://gitlab.example.com', project: 'g/p', token: 't', fetch: gl2.fetch }).recordEvent({ ...input, externalUrl: evil });
+    expect(JSON.parse(gl2.seen[0].body!).description).not.toContain('Change:');
+    const wh = fake(() => ({ status: 200, json: { ticketKey: 'T-1', ticketUrl: evil } }));
+    expect(await createWebhookItsmHook({ url: 'https://hooks.example.com/x', fetch: wh.fetch }).recordEvent(input)).toEqual({ status: 'recorded', ticketKey: 'T-1' });
+  });
+});
+

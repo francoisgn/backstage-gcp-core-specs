@@ -1,0 +1,23 @@
+import { safeLink } from './safeLink';
+
+describe('safeLink: a link a provider returns is shown only when it is plain https', () => {
+  it.each([
+    ['https://git.example.com/o/r/pull/1', 'https://git.example.com/o/r/pull/1'],
+    ['javascript:alert(1)', undefined],
+    ['JavaScript:alert(1)', undefined],
+    ['data:text/html,x', undefined],
+    ['http://git.example.com/o/r/pull/1', undefined],
+    ['https://user:pw@git.example.com/x', undefined],
+    ['//git.example.com/x', undefined],
+    ['not a url', undefined],
+    [42, undefined],
+    [undefined, undefined],
+  ])('%s', (value, want) => {
+    expect(safeLink(value)).toBe(want);
+  });
+
+  it('accepts the origin of the configured base URL (http://localhost in development)', () => {
+    expect(safeLink('http://localhost:8080/g/p/-/issues/1', 'http://localhost:8080')).toBe('http://localhost:8080/g/p/-/issues/1');
+    expect(safeLink('http://localhost:9999/x', 'http://localhost:8080')).toBeUndefined();
+  });
+});

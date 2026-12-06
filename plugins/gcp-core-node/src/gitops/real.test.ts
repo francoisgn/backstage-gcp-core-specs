@@ -282,3 +282,38 @@ describe('GitHub GitOps provider', () => {
     expect(seen.every(s => s.method === 'GET')).toBe(true);
   });
 });
+
+describe('links returned by the Git host are kept only when they are https', () => {
+  it('GitLab merge request and pipeline URLs', async () => {
+    const P = '/api/v4/projects/grp%2Fiac';
+    const { fetch } = host((method, url) => {
+      if (method === 'GET' && url.pathname === `${P}/repository/files/env%2Fa.json`) return { json: { content: b64('{"a":1}\n'), encoding: 'base64', last_commit_id: 'c' } };
+      if (method === 'POST' && url.pathname === `${P}/repository/commits`) return { status: 201, json: {} };
+      if (method === 'POST' && url.pathname === `${P}/merge_requests`) return { status: 201, json: { iid: 9, web_url: 'javascript:alert(1)' } };
+      if (method === 'GET' && url.pathname === `${P}/merge_requests/9`) return { json: { head_pipeline: { status: 'success', web_url: 'data:text/html,x' } } };
+      return undefined;
+    });
+    const g = createGitlabGitOpsProvider({ baseUrl: 'https://gitlab.example.com', token: 't', defaultBranch: 'main', shadowMode: false, fetch });
+    const r = await g.openChangeRequest({ ...input, mutations: [replaceFileMutation('env/a.json', '{}\n')] });
+    expect(r.changeRequest!.url).toBe('');
+    expect(await g.getPipelineStatus({ repository: 'grp/iac', id: '9', url: '', branch: 'b' })).toEqual({ state: 'success', raw: 'success' });
+  });
+
+  it('GitHub pull request and checks URLs', async () => {
+    const R = '/repos/o/iac';
+    const { fetch } = host((method, url) => {
+      if (method === 'GET' && url.pathname === `${R}/contents/env/a.json`) return { json: { type: 'file', content: b64('{"a":1}\n'), encoding: 'base64' } };
+      if (method === 'GET' && url.pathname === `${R}/git/ref/heads/main`) return { json: { object: { sha: 'b' } } };
+      if (method === 'GET' && url.pathname === `${R}/git/commits/b`) return { json: { tree: { sha: 't' } } };
+      if (method === 'POST') return { status: 201, json: { sha: 's', number: 4, html_url: 'javascript:alert(1)' } };
+      if (method === 'GET' && url.pathname === `${R}/pulls/4`) return { json: { state: 'open', html_url: 'javascript:alert(1)', head: { sha: 'h' } } };
+      if (method === 'GET' && url.pathname === `${R}/commits/h/check-runs`) return { json: { total_count: 0, check_runs: [] } };
+      return undefined;
+    });
+    const g = createGithubGitOpsProvider({ token: 't', defaultBranch: 'main', shadowMode: false, fetch });
+    const r = await g.openChangeRequest({ ...input, repository: 'o/iac', labels: [], mutations: [replaceFileMutation('env/a.json', '{}\n')] });
+    expect(r.changeRequest!.url).toBe('');
+    expect((await g.getPipelineStatus({ repository: 'o/iac', id: '4', url: '', branch: 'b' })).url).toBeUndefined();
+  });
+});
+

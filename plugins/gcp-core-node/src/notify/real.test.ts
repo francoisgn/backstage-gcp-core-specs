@@ -65,3 +65,21 @@ describe('Backstage notifications', () => {
     expect((await p.send({ ...msg, to: ['nobody@example.com'], cc: [] })).status).toBe('skipped');
   });
 });
+
+describe('notification links', () => {
+  it('only an https link reaches the mail or the Backstage notification', async () => {
+    const mails: any[] = [];
+    const smtp = createSmtpNotificationProvider({ transport: { sendMail: async m => void mails.push(m) }, from: 'b@example.com' });
+    await smtp.send({ to: ['a@example.com'], subject: 's', text: 't', link: 'javascript:alert(1)' });
+    await smtp.send({ to: ['a@example.com'], subject: 's', text: 't', link: 'https://backstage.example.com/x' });
+    expect(mails.map(m => m.text)).toEqual(['t', 't\n\nhttps://backstage.example.com/x']);
+    const sent: any[] = [];
+    const bs = createBackstageNotificationProvider({
+      sink: () => ({ send: async o => void sent.push(o) }),
+      users: { findUsersByEmail: async () => [{ metadata: { name: 'a' }, spec: { profile: { email: 'a@example.com' } } }] },
+    });
+    await bs.send({ to: ['a@example.com'], subject: 's', text: 't', link: 'data:text/html,x' });
+    expect(sent[0].payload.link).toBeUndefined();
+  });
+});
+

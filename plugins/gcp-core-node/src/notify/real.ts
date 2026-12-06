@@ -3,6 +3,7 @@ import type { Config } from '@backstage/config';
 import { createTransport } from 'nodemailer';
 import { GcpCoreError, isValidEmail, normalizeEmail, NotificationMessage, NotificationResult } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import type { CatalogUser } from '../directory/real';
+import { safeLink } from '../helpers/safeLink';
 import type { NotificationProvider } from './index';
 
 /** The part of a nodemailer transport gcp-core uses (`transporter.sendMail`, https://nodemailer.com/usage/). */
@@ -10,7 +11,9 @@ export interface SmtpTransport {
   sendMail(mail: { from: string; to: string[]; cc?: string[]; subject: string; text: string; html?: string }): Promise<unknown>;
 }
 
-const withLink = (m: NotificationMessage) => (m.link ? `${m.text}\n\n${m.link}` : m.text);
+/** The message link, only when it is an https URL (NotificationMessage.link); anything else is dropped. */
+const linkOf = (m: NotificationMessage) => safeLink(m.link);
+const withLink = (m: NotificationMessage) => (linkOf(m) ? `${m.text}\n\n${linkOf(m)}` : m.text);
 
 /** Trimmed, lowercased, deduplicated, valid e-mails only. */
 const recipients = (list: string[]) => [...new Set(list.map(e => normalizeEmail(e)).filter(e => isValidEmail(e)))];
@@ -105,7 +108,7 @@ export function createBackstageNotificationProvider(options: {
           payload: {
             title: message.subject,
             description: message.text,
-            ...(message.link ? { link: message.link } : {}),
+            ...(linkOf(message) ? { link: linkOf(message) } : {}),
             severity: message.severity ?? 'normal',
             ...(message.topic ? { topic: message.topic } : {}),
           },

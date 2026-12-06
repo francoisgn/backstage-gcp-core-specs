@@ -3,6 +3,7 @@ import { GcpCoreError, ItsmRecordInput, ItsmRecordResult, safeErrorSummary } fro
 import { createHeaderAuth } from '../auth/headerAuth';
 import { createGcpHttpClient, FetchLike, GcpHttpClient } from '../auth/http';
 import { inertBlock, inertLine, inertText } from '../helpers/inertText';
+import { safeLink } from '../helpers/safeLink';
 import type { GcpItsmHook } from './index';
 import type { TelemetryRecorder } from '../helpers/telemetry';
 
@@ -53,7 +54,8 @@ function userText(input: ItsmRecordInput): string {
 /** What the plugin states about the event: plugin, action, project, actor, link. */
 function facts(input: ItsmRecordInput): string[] {
   const lines = [`Plugin: ${input.plugin}`, `Action: ${input.action}`, `Project: ${input.projectId}`, `Actor: ${input.actorEmail}`].map(l => inertLine(l, 400));
-  if (input.externalUrl) lines.push('', `Change: ${inertLine(input.externalUrl, 2000)}`);
+  const link = safeLink(input.externalUrl);
+  if (link) lines.push('', `Change: ${inertLine(link, 2000)}`);
   return lines;
 }
 
@@ -190,7 +192,8 @@ export function createGitlabIssueItsmHook(
           target: 'gitlab',
           operation: 'issues.create',
         });
-        return { status: 'recorded', ticketKey: `${options.project}#${r.iid}`, ticketUrl: r.web_url };
+        const ticketUrl = safeLink(r.web_url, base);
+        return { status: 'recorded', ticketKey: `${options.project}#${r.iid}`, ...(ticketUrl ? { ticketUrl } : {}) };
       }),
   };
 }
@@ -213,7 +216,8 @@ export function createGithubIssueItsmHook(
           target: 'github',
           operation: 'issues.create',
         });
-        return { status: 'recorded', ticketKey: `${repo}#${r.number}`, ticketUrl: r.html_url };
+        const ticketUrl = safeLink(r.html_url);
+        return { status: 'recorded', ticketKey: `${repo}#${r.number}`, ...(ticketUrl ? { ticketUrl } : {}) };
       }),
   };
 }
@@ -257,7 +261,7 @@ export function createWebhookItsmHook(options: { url: string; secret?: string; n
         return {
           status: 'recorded',
           ...(typeof answer.ticketKey === 'string' ? { ticketKey: answer.ticketKey } : {}),
-          ...(typeof answer.ticketUrl === 'string' ? { ticketUrl: answer.ticketUrl } : {}),
+          ...(safeLink(answer.ticketUrl, options.url) ? { ticketUrl: safeLink(answer.ticketUrl, options.url) } : {}),
         };
       }),
   };
