@@ -16,6 +16,7 @@ export async function* paginateTokens<T>(
   throw new Error(`Pagination stopped after ${maxPages} pages`);
 }
 
+/** Drains an async iterable; for small result sets only (holds everything in memory). */
 export async function collect<T>(iterable: AsyncIterable<T>): Promise<T[]> {
   const out: T[] = [];
   for await (const x of iterable) out.push(x);

@@ -11,6 +11,7 @@ export interface IamPolicySearchResult {
   bindings: Array<{ role: string; members: string[] }>;
 }
 
+/** One resource found by Cloud Asset Inventory, reduced to the fields the suite uses. */
 export interface ResourceSearchResult {
   name: string;
   assetType: string;
@@ -22,6 +23,7 @@ export interface ResourceSearchResult {
   state?: string;
 }
 
+/** Read-only Cloud Asset Inventory searches across a scope (organization, folder or project). */
 export interface CloudAssetClient {
   /** `searchAllIamPolicies` (query syntax: https://docs.cloud.google.com/asset-inventory/docs/searching-iam-policies). */
   searchAllIamPolicies(scope: string, query: string): Promise<IamPolicySearchResult[]>;

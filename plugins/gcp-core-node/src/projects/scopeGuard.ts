@@ -16,6 +16,7 @@ export interface ScopeGuard {
 
 const folderKey = (f: string) => f.replace(/^folders\//, '');
 
+/** Limits every resolver answer to the configured projects and folders; empty scope = everything. */
 export function createScopeGuard(options: { scopeProjects?: string[]; scopeFolders?: string[] } = {}): ScopeGuard {
   const projects = new Set(options.scopeProjects ?? []);
   const folders = new Set((options.scopeFolders ?? []).map(folderKey));

@@ -16,6 +16,7 @@ export const gcpCoreAdminPermission = createPermission({
   attributes: { action: 'update' },
 });
 
+/** Every gcp-core permission, for registration with the permission framework. */
 export const gcpCorePermissions = [gcpCoreProjectsReadPermission, gcpCoreAdminPermission];
 
 /** Permission name prefixes of the suite plugins (SUITE §5). */

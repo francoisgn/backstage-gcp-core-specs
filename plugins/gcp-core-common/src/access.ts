@@ -23,6 +23,7 @@ export function maxAccessLevel(levels: Iterable<ProjectAccessLevel>): ProjectAcc
   return best;
 }
 
+/** Type guard for untrusted input (query string, config): true only for a known access level. */
 export function isProjectAccessLevel(value: unknown): value is ProjectAccessLevel {
   return typeof value === 'string' && (PROJECT_ACCESS_LEVELS as readonly string[]).includes(value);
 }

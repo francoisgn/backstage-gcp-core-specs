@@ -2,6 +2,7 @@ import { normalizeEmail, ScopedGcpProject } from '@belayline/backstage-plugin-gc
 import { resolverFromLister } from './base';
 import type { GcpProjectAccessResolver } from './types';
 
+/** TTL and size bound of the resolver cache. */
 export interface CachedResolverOptions {
   /** Default 300 s (spec §3.4); 0 disables the cache. */
   ttlSeconds?: number;

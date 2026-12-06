@@ -44,6 +44,7 @@ export interface ItsmRecordInput {
   externalUrl?: string;
 }
 
+/** Outcome of an ITSM record: the ticket reference when one was created. */
 export interface ItsmRecordResult {
   ticketKey?: string;
   ticketUrl?: string;
@@ -54,6 +55,7 @@ export interface ItsmRecordResult {
 /** CI/CD status of a GitOps change request. */
 export type PipelineState = 'pending' | 'running' | 'success' | 'failed' | 'canceled' | 'unknown';
 
+/** Identifies an opened merge or pull request across providers. */
 export interface GitOpsChangeRequestRef {
   /** Repository path (`group/project` on GitLab, `owner/repo` on GitHub). */
   repository: string;
@@ -63,6 +65,7 @@ export interface GitOpsChangeRequestRef {
   branch: string;
 }
 
+/** Outcome of a GitOps change: opened, nothing to change, or skipped in shadow mode. */
 export interface GitOpsChangeResult {
   /** `opened`: MR/PR created; `no_change`: the mutation changed nothing; `shadow_skip`: shadow mode, nothing written. */
   status: 'opened' | 'no_change' | 'shadow_skip';
@@ -71,6 +74,7 @@ export interface GitOpsChangeResult {
   files: Array<{ path: string; before?: string; after: string | null }>;
 }
 
+/** CI pipeline state of a change request, normalised across providers. */
 export interface PipelineStatus {
   state: PipelineState;
   url?: string;
@@ -94,6 +98,7 @@ export interface NotificationMessage {
   severity?: 'normal' | 'high' | 'critical';
 }
 
+/** Outcome of a notification send, per provider. */
 export interface NotificationResult {
   status: 'sent' | 'skipped' | 'failed';
   provider: string;
@@ -115,8 +120,10 @@ export interface AuditEntry {
 
 /** Origin of an outbound call (SUITE §5 "Telemetry"). */
 export type TelemetryOrigin = 'UX' | 'JOB' | 'ADMIN';
+/** Result class of an outbound call, for the 10-day call telemetry. */
 export type TelemetryOutcome = 'ok' | 'error' | 'shadow_skip';
 
+/** One outbound call as recorded in telemetry; never carries a token or payload. */
 export interface TelemetryEvent {
   target: string;
   operation: string;

@@ -2,6 +2,7 @@ import type { GitOpsChangeRequestRef, PipelineStatus } from '@belayline/backstag
 import { planMutations } from './mutations';
 import type { GcpGitOpsProvider, GitOpsChangeRequestInput } from './types';
 
+/** Seed files and shadow mode of the simulated GitOps provider. */
 export interface SimulatedGitOpsOptions {
   /** Initial files: repository → path → content (default branch). */
   files?: Record<string, Record<string, string>>;

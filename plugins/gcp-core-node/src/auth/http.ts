@@ -2,11 +2,13 @@ import { GcpCoreError, TelemetryOrigin } from '@belayline/backstage-plugin-gcp-c
 import type { TelemetryRecorder } from '../helpers/telemetry';
 import type { GcpAuth } from './types';
 
+/** Minimal fetch signature, injectable in tests. */
 export type FetchLike = (
   url: string,
   init: { method: string; headers: Record<string, string>; body?: string; signal?: AbortSignal },
 ) => Promise<{ status: number; ok: boolean; text(): Promise<string>; headers?: { get(name: string): string | null } }>;
 
+/** One Google REST call; `target`, `operation` and `origin` feed the telemetry. */
 export interface GcpRequest {
   method?: 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
   url: string;
@@ -18,10 +20,12 @@ export interface GcpRequest {
   origin?: TelemetryOrigin;
 }
 
+/** Authenticated Google REST client shared by every gcp-core client. */
 export interface GcpHttpClient {
   request<T>(req: GcpRequest): Promise<T>;
 }
 
+/** Retry, timeout and telemetry settings of the shared HTTP client. */
 export interface GcpHttpClientOptions {
   auth: GcpAuth;
   fetch?: FetchLike;

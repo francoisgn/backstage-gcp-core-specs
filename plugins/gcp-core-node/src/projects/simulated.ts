@@ -11,6 +11,7 @@ export interface SimulatedProject extends Omit<ScopedGcpProject, 'accessLevel' |
   grants: Array<{ principal: string; level: ProjectAccessLevel }>;
 }
 
+/** Seed projects and principals of the simulated resolver. */
 export interface SimulatedResolverOptions {
   projects?: SimulatedProject[];
   /** Principals (users or groups) with `admin` on every project. */

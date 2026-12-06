@@ -24,6 +24,7 @@ import {
 import { readGcpCoreSettings } from './config';
 import type { GcpCoreOverrides, GcpCoreService } from './types';
 
+/** Inputs to build a service outside the factory (tests, custom wiring). */
 export interface CreateGcpCoreServiceOptions {
   config: Config;
   logger: LoggerService;

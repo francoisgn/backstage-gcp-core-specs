@@ -1,18 +1,30 @@
 import type { Config } from '@backstage/config';
 import { GcpCoreError } from '@belayline/backstage-plugin-gcp-core-common';
 
+/** Accepted values of `gcpCore.accessResolver.mode`. */
 export const ACCESS_RESOLVER_MODES = ['gcp-iam', 'cloud-identity-group', 'backstage-catalog', 'composite', 'simulated'] as const;
+/** Accepted values of `gcpCore.itsm.mode`. */
 export const ITSM_MODES = ['jira-dc', 'jira-cloud', 'gitlab-issue', 'github-issue', 'webhook', 'log', 'simulated'] as const;
+/** Accepted values of `gcpCore.gitops.provider`. */
 export const GITOPS_PROVIDERS = ['gitlab', 'github', 'simulated'] as const;
+/** Accepted values of `gcpCore.directory.mode`. */
 export const DIRECTORY_MODES = ['catalog', 'http', 'simulated'] as const;
+/** Accepted values of `gcpCore.notifications.mode`. */
 export const NOTIFICATION_MODES = ['smtp', 'log', 'backstage-notifications', 'simulated'] as const;
+/** Accepted values of `gcpCore.clients.mode`. */
 export const CLIENT_MODES = ['google', 'simulated'] as const;
 
+/** A `gcpCore.accessResolver.mode` value. */
 export type AccessResolverMode = (typeof ACCESS_RESOLVER_MODES)[number];
+/** A `gcpCore.itsm.mode` value. */
 export type ItsmMode = (typeof ITSM_MODES)[number];
+/** A `gcpCore.gitops.provider` value. */
 export type GitOpsProviderMode = (typeof GITOPS_PROVIDERS)[number];
+/** A `gcpCore.directory.mode` value. */
 export type DirectoryMode = (typeof DIRECTORY_MODES)[number];
+/** A `gcpCore.notifications.mode` value. */
 export type NotificationMode = (typeof NOTIFICATION_MODES)[number];
+/** A `gcpCore.clients.mode` value. */
 export type ClientMode = (typeof CLIENT_MODES)[number];
 
 /** Settings read from `gcpCore.*` (schema: `config.d.ts`; every key in `templates/app-config.example.yaml`). */

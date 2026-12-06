@@ -14,6 +14,7 @@ export interface FileMutation {
   apply(current: string | undefined): string | null;
 }
 
+/** What a plugin asks for: one branch, one commit of all mutations, one change request. */
 export interface GitOpsChangeRequestInput {
   /** `group/project` (GitLab) or `owner/repo` (GitHub). */
   repository: string;

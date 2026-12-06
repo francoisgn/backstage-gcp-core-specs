@@ -1,3 +1,4 @@
+/** Project access contract: see `./types`. */
 export type { GcpProjectAccessResolver } from './types';
 export { resolverFromLister } from './base';
 export {

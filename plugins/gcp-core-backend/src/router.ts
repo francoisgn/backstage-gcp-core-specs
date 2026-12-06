@@ -17,6 +17,7 @@ const BACKSTAGE_ERRORS: Record<string, { status: number; code: string; message: 
   NotFoundError: { status: 404, code: 'NOT_FOUND', message: 'Not found' },
 };
 
+/** Services the gcp-core REST router needs; supplied by the plugin from its dependencies. */
 export interface RouterOptions {
   gcpCore: GcpCoreService;
   identity: UserIdentityResolver;

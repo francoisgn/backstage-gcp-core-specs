@@ -1,5 +1,6 @@
 import { useId } from 'react';
 
+/** A selectable reporting period. */
 export interface Period {
   id: string;
   label: string;
@@ -13,6 +14,7 @@ export const DEFAULT_PERIODS: Period[] = [
   { id: 'mtd', label: 'Month to date' },
 ];
 
+/** Period picker shared by the suite dashboards. */
 export function PeriodSelector(props: {
   value: string;
   onChange: (id: string) => void;

@@ -24,8 +24,10 @@ export interface ShadowWriteOptions<T> {
   write: () => Promise<T>;
 }
 
+/** Whether the write ran; `shadow_skip` when shadow mode held it back. */
 export type ShadowWriteResult<T> = { executed: true; result: T } | { executed: false; outcome: 'shadow_skip' };
 
+/** Runs an external write unless shadow mode is on, and audits both cases (SUITE.md §5). */
 export async function shadowWrite<T>(options: ShadowWriteOptions<T>): Promise<ShadowWriteResult<T>> {
   const base = {
     actor: options.actor,

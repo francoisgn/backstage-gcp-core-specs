@@ -49,6 +49,7 @@ export const DEFAULT_SIMULATED_ACCOUNTS: DirectoryAccount[] = [
   { email: 'dave@example.com', displayName: 'Dave Example', active: false, managerEmail: 'carol@example.com', attributes: { roleCode: 'DEV', department: 'Engineering' } },
 ];
 
+/** In-memory directory for development and tests. */
 export function createSimulatedDirectoryProvider(accounts: DirectoryAccount[] = DEFAULT_SIMULATED_ACCOUNTS): DirectoryProvider {
   const byEmail = new Map(accounts.map(a => [normalizeEmail(a.email), { ...a, email: normalizeEmail(a.email) }]));
   return directoryFromLookup('simulated', async email => byEmail.get(email));

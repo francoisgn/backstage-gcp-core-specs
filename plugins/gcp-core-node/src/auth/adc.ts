@@ -1,6 +1,7 @@
 import { GoogleAuth } from 'google-auth-library';
 import { CLOUD_PLATFORM_SCOPE, GcpAuth } from './types';
 
+/** ADC settings; `googleAuth` is injectable so tests never touch real credentials. */
 export interface AdcAuthOptions {
   quotaProject?: string;
   scopes?: string[];

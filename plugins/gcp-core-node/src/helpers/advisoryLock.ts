@@ -7,6 +7,7 @@ export function advisoryLockKeys(name: string): [number, number] {
   return [digest.readInt32BE(0), digest.readInt32BE(4)];
 }
 
+/** Whether this replica got the lock; a busy lock is not an error. */
 export type AdvisoryLockResult<T> = { acquired: true; result: T } | { acquired: false };
 
 /**

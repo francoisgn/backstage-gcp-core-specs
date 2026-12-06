@@ -6,12 +6,14 @@
  */
 export type CsvDelimiter = ';' | ',';
 
+/** One CSV column: header text and how to read the cell from a row. */
 export interface CsvColumn<T> {
   /** Property of the row, or a function that extracts the value. */
   key: keyof T | string | ((row: T) => unknown);
   header: string;
 }
 
+/** CSV output options; `;` suits spreadsheet locales that use a decimal comma. */
 export interface CsvOptions {
   /** Default `,`. */
   delimiter?: CsvDelimiter;

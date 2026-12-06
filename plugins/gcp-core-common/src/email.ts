@@ -5,6 +5,7 @@
  */
 const PRINCIPAL_PREFIX = /^(user|group|serviceAccount|domain|deleted:user|deleted:group):/i;
 
+/** Canonical identity key (SUITE.md §5): trims, drops an IAM member prefix, lowercases. */
 export function normalizeEmail(value: string): string {
   return value.trim().replace(PRINCIPAL_PREFIX, '').toLowerCase();
 }

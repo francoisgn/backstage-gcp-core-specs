@@ -11,8 +11,10 @@ export interface GcpCoreApi {
   getMyProjects(minLevel?: ProjectAccessLevel): Promise<ScopedGcpProject[]>;
 }
 
+/** Frontend API reference of the gcp-core REST client. */
 export const gcpCoreApiRef = createApiRef<GcpCoreApi>({ id: 'plugin.gcp-core.api' });
 
+/** REST client of the `gcp-core` backend plugin, through discovery and the authenticated fetch. */
 export class GcpCoreClient implements GcpCoreApi {
   constructor(private readonly deps: { discoveryApi: DiscoveryApi; fetchApi: FetchApi }) {}
 

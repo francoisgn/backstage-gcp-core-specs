@@ -17,6 +17,7 @@ export interface AuditQuery {
   offset?: number;
 }
 
+/** Append-only audit trail: no update, no delete. */
 export interface AuditLog {
   append(entry: AuditEntry): Promise<void>;
   /** Newest first, with the total count of matching rows (for pagination). */
@@ -47,6 +48,7 @@ export async function ensureAuditLogTable(knex: Knex, table: string): Promise<vo
   });
 }
 
+/** Audit log stored in the plugin database table created by `ensureAuditLogTable`. */
 export function createDatabaseAuditLog(options: { knex: Knex; table: string }): AuditLog {
   const { knex, table } = options;
   assertTableName(table, '_audit_log');

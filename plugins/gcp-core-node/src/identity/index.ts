@@ -15,6 +15,7 @@ export interface SuiteUserIdentity {
   userGroups: string[];
 }
 
+/** Turns request credentials into the e-mail and groups the access resolvers need. */
 export interface UserIdentityResolver {
   resolve(credentials: BackstageCredentials): Promise<SuiteUserIdentity>;
 }

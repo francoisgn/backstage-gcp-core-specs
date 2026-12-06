@@ -1,6 +1,7 @@
 /** State of a service on a project (https://docs.cloud.google.com/service-usage/docs/reference/rest/v1/services#State). */
 export type ServiceState = 'ENABLED' | 'DISABLED' | 'STATE_UNSPECIFIED';
 
+/** Long-running operation returned by an enable or disable call. */
 export interface ServiceUsageOperation {
   /** Long-running operation name, `done` when finished. */
   name: string;

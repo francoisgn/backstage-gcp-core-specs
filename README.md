@@ -26,6 +26,9 @@ the real Google, ITSM and GitOps modes are being built (see [Progress](#progress
 
 ## What it changes, concretely
 
+The target once LOT-004 ships; in this pre-alpha only the simulated twins, the helpers and the contracts work
+(see [Progress](#progress)).
+
 | Without it | With it |
 |---|---|
 | Each plugin re-implements Google auth, often with a JSON key | **ADC only** (Workload Identity Federation, attached service account), quota project header, one HTTP client with retries and telemetry |

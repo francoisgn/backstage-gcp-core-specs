@@ -13,12 +13,15 @@ export const GCP_CORE_ERROR_CODES = {
   INTERNAL: 500,
 } as const;
 
+/** Suite error code; each maps to one HTTP status. */
 export type GcpCoreErrorCode = keyof typeof GCP_CORE_ERROR_CODES;
 
+/** Error envelope every suite REST route returns (SUITE.md §5). */
 export interface ErrorBody {
   error: { code: string; message: string; details?: Record<string, unknown> };
 }
 
+/** Error carrying a suite code, so routers answer with the right status and envelope. */
 export class GcpCoreError extends Error {
   readonly code: GcpCoreErrorCode;
   readonly status: number;

@@ -1,6 +1,7 @@
 /** A named query parameter (https://docs.cloud.google.com/bigquery/docs/parameterized-queries). */
 export type BigQueryParam = string | number | boolean | null | Date;
 
+/** A read-only query with named parameters; user values never go into `sql`. */
 export interface BigQueryQuery {
   /** Standard SQL with named `@param` parameters; never build SQL by string concatenation of user input. */
   sql: string;
