@@ -7,7 +7,7 @@ import type { AuditLog } from './audit';
  * mode the write is not executed; it is logged and audited with `dry_run = true` and `details.outcome =
  * "shadow_skip"`. Executed writes are audited with `dry_run = false` and `details.outcome = "executed"` (or
  * `"failed"` with `details.error` = the suite code and `details.errorMessage` = a redacted message, then the error is
- * rethrown). `shadowMode` must be a boolean (anything else throws CONFIG_INVALID); an audit failure after a successful
+ * rethrown; or what `outcomeOf` reads from the result). `shadowMode` must be a boolean (anything else throws CONFIG_INVALID); an audit failure after a successful
  * write throws `AuditAfterWriteError` (executed, do not retry).
  */
 export interface ShadowWriteOptions<T> {
@@ -25,6 +25,12 @@ export interface ShadowWriteOptions<T> {
   /** Extra audit details (never a token or a directory payload). */
   details?: Record<string, unknown>;
   write: () => Promise<T>;
+  /**
+   * What the write actually did, read from its result, for providers that report a failure or a no-op in their
+   * result instead of throwing (an ITSM hook returning `failed`, a change request with `no_change`). The returned
+   * fields are merged into the audit details; default `{ outcome: 'executed' }`. Return only codes, never a payload.
+   */
+  outcomeOf?: (result: T) => { outcome: string } & Record<string, unknown>;
 }
 
 /** Whether the write ran; `shadow_skip` when shadow mode held it back. */
@@ -76,8 +82,14 @@ export async function shadowWrite<T>(options: ShadowWriteOptions<T>): Promise<Sh
       .catch(() => undefined);
     throw error;
   }
+  let outcome: Record<string, unknown> = { outcome: 'executed' };
   try {
-    await options.audit?.append({ ...base, dryRun: false, details: { ...options.details, outcome: 'executed' } });
+    if (options.outcomeOf) outcome = options.outcomeOf(result);
+  } catch {
+    outcome = { outcome: 'executed', outcomeUnread: true };
+  }
+  try {
+    await options.audit?.append({ ...base, dryRun: false, details: { ...options.details, ...outcome } });
   } catch (auditError) {
     // The write happened: never report it as failed (the caller would retry and write twice).
     options.logger.error('Write executed but its audit row could not be stored', {

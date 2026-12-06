@@ -116,6 +116,8 @@ export interface NotificationResult {
   error?: string;
   /** Recipients that could not be reached by this provider (e.g. no catalog user); a count, never the addresses. */
   unmatchedRecipients?: number;
+  /** Non-fatal problems after the send (e.g. the audit row could not be stored). */
+  warnings?: string[];
 }
 
 /** Row of an append-only `<prefix>_audit_log` table (SUITE §5 "Audit"). */

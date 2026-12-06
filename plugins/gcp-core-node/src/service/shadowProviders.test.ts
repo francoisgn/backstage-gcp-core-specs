@@ -78,3 +78,98 @@ describe('shadow mode holds back every external write', () => {
     expect(rows[0]).toMatchObject({ dryRun: false, details: expect.objectContaining({ outcome: 'executed' }) });
   });
 });
+
+describe('the audit row states what the provider did (outcome from the result, not from "no exception")', () => {
+  it('ITSM: failed is audited failed with its code, skipped as skipped, recorded as executed', async () => {
+    const results = [
+      { status: 'failed' as const, error: 'UPSTREAM_UNAVAILABLE (HTTP 503)' },
+      { status: 'skipped' as const },
+      { status: 'recorded' as const, ticketKey: 'T-1' },
+    ];
+    const recordEvent = jest.fn(async () => results.shift()!);
+    const { core, rows } = build({ shadowMode: false }, { itsm: { id: 'in-house', recordEvent } });
+    for (let i = 0; i < 3; i++) await core.itsm.recordEvent(itsmInput);
+    expect(rows.map(r => [r.dryRun, r.details?.outcome, r.details?.error])).toEqual([
+      [false, 'failed', 'UPSTREAM_UNAVAILABLE (HTTP 503)'],
+      [false, 'skipped', undefined],
+      [false, 'executed', undefined],
+    ]);
+  });
+
+  it('notifications: failed and skipped are not audited as executed', async () => {
+    const results = [{ status: 'failed' as const, provider: 'in-house', error: 'SMTP send failed' }, { status: 'skipped' as const, provider: 'in-house' }];
+    const send = jest.fn(async () => results.shift()!);
+    const { core, rows } = build({ shadowMode: false }, { notifications: { id: 'in-house', send } });
+    await core.notifications.send(message);
+    await core.notifications.send(message);
+    expect(rows.map(r => [r.details?.outcome, r.details?.error])).toEqual([
+      ['failed', 'SMTP send failed'],
+      ['skipped', undefined],
+    ]);
+  });
+
+  it('GitOps: no_change is audited as no_change, opened as executed', async () => {
+    const results = [{ status: 'no_change' as const, files: [] }, { status: 'opened' as const, files: [] }];
+    const gitops = { id: 'in-house', openChangeRequest: jest.fn(async () => results.shift()!) } as unknown as GcpGitOpsProvider;
+    const { core, rows } = build({ shadowMode: false }, { gitops });
+    const input = { repository: 'g/r', branch: 'b', title: 't', description: 'd', actorEmail: 'u@example.com', mutations: [] };
+    await core.gitops.openChangeRequest(input);
+    await core.gitops.openChangeRequest(input);
+    expect(rows.map(r => r.details?.outcome)).toEqual(['no_change', 'executed']);
+  });
+});
+
+describe('an audit failure never makes a "never throws" provider throw', () => {
+  const failingAudit = { append: async () => Promise.reject(new Error('db down')) };
+
+  it('ITSM: the ticket is returned with a warning when the audit row cannot be stored', async () => {
+    const recordEvent = jest.fn(async () => ({ status: 'recorded' as const, ticketKey: 'T-1' }));
+    const { core } = build({ shadowMode: false }, { itsm: { id: 'in-house', recordEvent }, audit: failingAudit });
+    const r = await core.itsm.recordEvent(itsmInput);
+    expect(r).toMatchObject({ status: 'recorded', ticketKey: 'T-1', warnings: [expect.stringMatching(/audit/)] });
+    expect(recordEvent).toHaveBeenCalledTimes(1);
+  });
+
+  it('ITSM: in shadow mode a failed audit still returns skipped', async () => {
+    const recordEvent = jest.fn();
+    const { core } = build({}, { itsm: { id: 'in-house', recordEvent }, audit: failingAudit });
+    expect(await core.itsm.recordEvent(itsmInput)).toMatchObject({ status: 'skipped' });
+  });
+
+  it('ITSM: a provider that throws (contract broken) gives failed, not an exception', async () => {
+    const recordEvent = jest.fn(async () => Promise.reject(new Error('boom')));
+    const { core, rows } = build({ shadowMode: false }, { itsm: { id: 'in-house', recordEvent } });
+    expect(await core.itsm.recordEvent(itsmInput)).toMatchObject({ status: 'failed', error: 'INTERNAL' });
+    expect(rows[0].details).toMatchObject({ outcome: 'failed' });
+  });
+
+  it('notifications: sent with a warning, skipped in shadow mode, failed when the provider throws', async () => {
+    const send = jest.fn(async () => ({ status: 'sent' as const, provider: 'in-house' }));
+    const live = build({ shadowMode: false }, { notifications: { id: 'in-house', send }, audit: failingAudit });
+    expect(await live.core.notifications.send(message)).toMatchObject({ status: 'sent', warnings: [expect.stringMatching(/audit/)] });
+    const shadow = build({}, { notifications: { id: 'in-house', send }, audit: failingAudit });
+    expect(await shadow.core.notifications.send(message)).toMatchObject({ status: 'skipped' });
+    const throwing = build({ shadowMode: false }, { notifications: { id: 'in-house', send: async () => Promise.reject(new Error('x')) } });
+    expect(await throwing.core.notifications.send(message)).toMatchObject({ status: 'failed', provider: 'in-house' });
+  });
+});
+
+describe('only the built-in local providers skip the boundary', () => {
+  it('an override whose id is "log" or "simulated" is still held back in shadow mode', async () => {
+    for (const id of ['log', 'simulated']) {
+      const recordEvent = jest.fn();
+      const send = jest.fn();
+      const { core } = build({}, { itsm: { id, recordEvent }, notifications: { id, send } });
+      expect((await core.itsm.recordEvent(itsmInput)).status).toBe('skipped');
+      expect((await core.notifications.send(message)).status).toBe('skipped');
+      expect(recordEvent).not.toHaveBeenCalled();
+      expect(send).not.toHaveBeenCalled();
+    }
+  });
+
+  it('the built-in simulated ITSM still records in shadow mode (development fixture)', async () => {
+    const { core, rows } = build({ itsm: { mode: 'simulated' } });
+    expect((await core.itsm.recordEvent(itsmInput)).status).toBe('recorded');
+    expect(rows).toHaveLength(0);
+  });
+});

@@ -37,6 +37,17 @@ describe('shadowWrite', () => {
     ).rejects.toThrow('denied');
     expect(audit.entries[0].details).toEqual({ outcome: 'failed', error: 'INTERNAL', errorMessage: 'Internal error' });
   });
+
+  it('audits the outcome read from the result by outcomeOf; an unreadable result stays executed', async () => {
+    const audit = createInMemoryAuditLog();
+    const outcomeOf = (r: { status: string }) => ({ outcome: r.status === 'ok' ? 'executed' : r.status, code: 'X' });
+    await shadowWrite({ ...base, shadowMode: false, audit, write: async () => ({ status: 'failed' }), outcomeOf });
+    await shadowWrite({ ...base, shadowMode: false, audit, write: async () => ({ status: 'ok' }), outcomeOf: () => { throw new Error('x'); } });
+    expect(audit.entries.map(e => e.details)).toEqual([
+      { outcome: 'failed', code: 'X' },
+      { outcome: 'executed', outcomeUnread: true },
+    ]);
+  });
 });
 
 describe('shadowWrite boundaries', () => {
