@@ -97,8 +97,8 @@ describe('trusted plugin fields: checked, or refused', () => {
 const ZW = '\u200B';
 
 describe('a trusted value, by default: only what a forge reads without configuration is broken', () => {
-  // Google's generated project ids (`words-words-123456`), and e-mails with digits, stay byte for byte: copy and search work.
-  it.each(['demo-project-001', 'my-project-123456', 'fluent-horizon-123456', 'abc123def', 'a1-b2-33', 'proj-12-34', 'x-1-y-2', 'abcdef', 'dev2@example.com', 'ops-12@example.com', 'ops@xn--12-abc.example.com', 'my-1a-12'])(
+  // Google project ids (`name-123456`, `words-words-123456`), and e-mails with digits, stay byte for byte: copy and search work.
+  it.each(['demo-project-001', 'my-project-123456', 'fluent-horizon-123456', 'name-123456', 'project-123456', 'abcd-12', 'abc123def', 'a1-b2-33', 'proj-12-34', 'x-1-y-2', 'abcdef', 'dev2@example.com', 'ops-12@example.com', 'ops@xn--12-abc.example.com', 'my-1a-12'])(
     '%s is kept and written as it is',
     value => {
       expect(keepable([value])).toEqual([value]);
@@ -120,9 +120,6 @@ describe('a trusted value, by default: only what a forge reads without configura
     // Sigils (issue `#`, merge request `!`, epic `&`, snippet `$`, milestone `%`), as in user text.
     ['a%12@example.com', `a%${ZW}12@example.com`],
     ['ops%team@example.com', `ops%${ZW}team@example.com`],
-    // The whole value shaped like a reference, the rule of 0.x.
-    ['abcd-12', `abcd-${ZW}12`],
-    ['project-123456', `project-${ZW}123456`],
   ])('%s is not kept, and is written %j', (value, written) => {
     expect(keepable([value])).toEqual([]);
     expect(writtenValue(value)).toBe(written);
@@ -137,7 +134,7 @@ describe('a trusted value, by default: only what a forge reads without configura
     };
     for (const c of ['a', 'g', 'h']) walk(c);
     expect(ids.length).toBeGreaterThan(50_000);
-    const FORGE_READS = /g[hl]-\d|^[a-z]+-\d+$/i;
+    const FORGE_READS = /g[hl]-\d/i;
     const wrong = ids.filter(id => {
       const w = writtenValue(id);
       return w.replace(/\u200B/g, '') !== id || FORGE_READS.test(w) || (w === id) === FORGE_READS.test(id) || (keepable([id]).length === 1) !== (w === id);
@@ -154,6 +151,10 @@ describe('a trusted value with operator reference prefixes (gcpCore.referencePre
     [['PROJ'], 'demo-project-001', 'demo-project-001'],
     [['TICKET-'], 'x-ticket-9z', `x-ticket-${ZW}9z`],
     [['*'], 'demo-project-001', `demo-project-${ZW}001`],
+    [['*'], 'name-123456', `name-${ZW}123456`],
+    [['*'], 'project-123456', `project-${ZW}123456`],
+    [['PROJECT'], 'project-123456', `project-${ZW}123456`],
+    [['PROJ'], 'name-123456', 'name-123456'],
     [['*'], 'ops-12@example.com', `ops-${ZW}12@example.com`],
     [['*'], 'ops@xn--12-abc.example.com', `ops@xn--${ZW}12-abc.example.com`],
     [['*'], 'my-1a-12', `my-${ZW}1a-${ZW}12`],

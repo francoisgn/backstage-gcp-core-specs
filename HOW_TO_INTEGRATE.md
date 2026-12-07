@@ -93,14 +93,14 @@ for group reads.
     at call time too, and `GcpCoreService.http` sends the backend's Google token to `https://*.googleapis.com` only.
   - ITSM tickets and GitOps change requests: the fields a plugin sets itself (`plugin`, `action`, `projectId`,
     `actorEmail`, and the optional `projectId` of a change request) must have a strict format (kebab-case plugin id,
-    dotted action, Google Cloud project id, normalised e-mail); they are written byte for byte (a project id such as
-    `my-project-001` can be copied and searched from the ticket), except where a forge reads a reference without any
-    configuration: a zero-width space goes after a sigil (`a%12@…`, GitLab's milestone `%`), before the digits of a
-    `gh-<digits>` or `gl-<digits>` word anywhere in the value, and before the digits of a value that is a whole
-    reference shape (`abcd-12`). If your tracker or forge links other keys (a Jira project key, a GitHub or GitLab
-    custom autolink prefix), list them in `gcpCore.referencePrefixes` (`[PROJ, TICKET-]`, default `[]`): the digits
-    after each prefix, any case, get the same break; `*` breaks every digit run after a hyphen (then `my-project-001`
-    is no longer byte for byte in tickets: an exact search or a copy into `gcloud --project` fails). A value outside
+    dotted action, Google Cloud project id, normalised e-mail); they are written byte for byte (project ids such as
+    `name-123456` or `my-project-001`, and e-mails such as `ops-12@example.com`, can be copied and searched from the
+    ticket), except where a forge reads a reference without any configuration: a zero-width space goes after a sigil
+    (`a%12@…`, GitLab's milestone `%`) and before the digits of a `gh-<digits>` or `gl-<digits>` word anywhere in the
+    value. If your tracker or forge links other keys (a Jira project key, a GitHub or GitLab custom autolink prefix),
+    list them in `gcpCore.referencePrefixes` (`[PROJ, TICKET-]`, default `[]`): the digits after each prefix, any
+    case, get the same break; `*` breaks every digit run after a hyphen (then `name-123456` or `my-project-001` is no
+    longer byte for byte in tickets: an exact search or a copy into `gcloud --project` fails). A value outside
     the format is refused (`INVALID_REQUEST`: an ITSM result `failed`, a GitOps error). The e-mail format is the
     suite's one definition (`isValidEmail` of gcp-core-common), the one the identity resolver, the directory and
     notifications apply too, so a signed-in user is never refused here: a local part of up to 64 letters, digits and

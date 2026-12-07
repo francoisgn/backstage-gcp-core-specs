@@ -64,11 +64,12 @@ const rules = new Map<string, RegExp>();
  * Where a zero-width space goes in a trusted value. By default, only where a forge reads a reference without any
  * configuration: after a sigil before a word character (issue `#`, merge request `!`, epic `&`, snippet `$`, milestone
  * `%`, as in user text: `a%12@…`), before the digits of a `gh-<digits>` or `gl-<digits>` word wherever it stands
- * (`GH-12` is a GitHub issue reference: https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/autolinked-references-and-urls),
- * and before the digits of a value that is a whole reference shape (`abcd-12`). A Google project id such as
- * `my-project-123456` is written as it is. With prefixes, also before the digits after each prefix, any case, with or
- * without a hyphen (`PROJ`: `proj-12`, `proj12`); with `*`, before every digit run that follows a hyphen
- * (`my-project-123456` included: such an id can then no longer be copied or searched byte for byte from the ticket).
+ * (`GH-12` is a GitHub issue reference: https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/autolinked-references-and-urls);
+ * nothing else. A Google project id such as `name-123456` or `my-project-123456`, and an e-mail such as
+ * `ops-12@example.com`, are written byte for byte. With prefixes, also before the digits after each prefix, any case,
+ * with or without a hyphen (`PROJ`: `proj-12`, `proj12`); with `*`, before every digit run that follows a hyphen
+ * (`name-123456` and `my-project-123456` included: such an id can then no longer be copied or searched byte for byte
+ * from the ticket).
  */
 function breakRule(prefixes: readonly string[]): RegExp {
   const key = prefixes.join('\n');
@@ -76,7 +77,7 @@ function breakRule(prefixes: readonly string[]): RegExp {
   if (!rule) {
     const configured = prefixes.filter(p => p !== ANY_PREFIX).map(p => `${escape(p)}-?`);
     const after = ['g[hl]-', ...configured, ...(prefixes.includes(ANY_PREFIX) ? ['-'] : [])];
-    rule = new RegExp(`(?<=[#!&$%])(?=\\w)|(?<=${after.map(p => `(?:${p})`).join('|')})(?=\\d)|(?<=^[a-z]+-)(?=\\d+$)`, 'gi');
+    rule = new RegExp(`(?<=[#!&$%])(?=\\w)|(?<=${after.map(p => `(?:${p})`).join('|')})(?=\\d)`, 'gi');
     rules.set(key, rule);
   }
   return rule;

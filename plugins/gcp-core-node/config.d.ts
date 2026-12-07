@@ -85,8 +85,9 @@ export interface Config {
      * Tracker keys and autolink prefixes (`PROJ`, `TICKET-`: a letter, then letters, digits, `_`, `-`; at most 32
      * characters) whose references are broken inside the project ids and e-mails gcp-core writes into tickets and change
      * requests: a zero-width space before the digits after each prefix, any case. Default `[]`: only what GitHub and
-     * GitLab read without configuration (`gh-12`, `gl-12`, sigils, a whole `abcd-12` value). `*`: every digit run
-     * after a hyphen (a project id such as `my-project-001` is then no longer copied or searched byte for byte).
+     * GitLab read without configuration (`gh-12`, `gl-12`, sigils); a project id such as `name-123456` stays intact.
+     * `*`: every digit run after a hyphen (a project id such as `name-123456` is then no longer copied or searched byte
+     * for byte).
      */
     referencePrefixes?: string[];
     itsm?: {
