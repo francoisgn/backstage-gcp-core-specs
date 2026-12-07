@@ -143,10 +143,11 @@ const SEP = `(?:[${SEP_CHARS}]|%3[aAdD]|&#(?:58|61|x3[aAdD]);|&(?:colon|equals);
  * `%5D` (`user[password]`), optionally quoted, the quote escaped or not (`\"password\":`); the words just before it
  * count too (see keyBefore). The separator: SEP, repeated or followed by `>`/`|` (`:=`, `=>`, `==`, `: =`, YAML
  * `: >`), or `(` before a quote (`setPassword("…")`), white space around. The match starts only at the start of a run
- * of key characters, so each run is read once: linear time.
+ * of key characters, or right after a percent-encoded separator, whose digits and letter are key characters
+ * (`a%3Dpass:x`, `q=a%3Dpassword%3Dx`), so each run is read at most twice: linear time.
  */
 const PAIR_HEAD = new RegExp(
-  `(?<!${KC})(?:(?<=%)5[bB])?(${KC}+)` +
+  `(?:(?<!${KC})|(?<=%3[aAdD]))(?:(?<=%)5[bB])?(${KC}+)` +
     `((?:[\\])]|%5[dD])?(?:\\\\*[${QUOTES}])?\\s*(?:${SEP}(?:[ \\t]*(?:${SEP}|[>|][+-]?\\d?))*|\\((?=[ \\t]*\\\\*[${QUOTES}]))\\s*)`,
   'gu',
 );

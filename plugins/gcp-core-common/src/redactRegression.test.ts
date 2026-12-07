@@ -187,4 +187,14 @@ describe('a value being replaced that holds many pairs, a secret holding a key, 
   ])('a value that ends with a scheme word at a line end takes the credential on the next line: %j', text => {
     expect(redactText(text)).not.toContain(S);
   });
+
+  it.each([
+    [`a%3Dpass:${S}`, 'a%3Dpass:<redacted>'],
+    [`x%3Dpass=${S}`, 'x%3Dpass=<redacted>'],
+    [`a&b%3Dtoken=${S}`, 'a&b%3Dtoken=<redacted>'],
+    [`q=a%3Dpassword%3D${S}&n=1`, 'q=a%3Dpassword%3D<redacted>'],
+    [`a%3atoken:${S}`, 'a%3atoken:<redacted>'],
+  ])('a key right after an encoded separator is read: %j becomes %j', (text, expected) => {
+    expect(redactText(text)).toBe(expected);
+  });
 });
