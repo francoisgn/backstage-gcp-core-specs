@@ -539,6 +539,8 @@ describe('credential pairs, round 2: the rest of the class', () => {
     ['letters and digits', 'password hunter2 rejected', 'password <redacted> rejected'],
     ['mixed case after the first letter', 'password hunTer rejected', 'password <redacted> rejected'],
     ['a symbol inside', 'password hunter!x rejected', 'password <redacted> rejected'],
+    ['a quoted word, lower-case letters only', 'password "letmein" rejected', 'password <redacted> rejected'],
+    ['an escaped quoted word', 'password \\"letmein\\" rejected', 'password <redacted> rejected'],
     ['a capital first letter only is a word', 'password Rejected twice', 'password Rejected twice'],
     // Words that look like a secret and are not: a date or timestamp, a Google resource name.
     ['a timestamp', 'password 2026-12-07T10:00:00Z expired', 'password 2026-12-07T10:00:00Z expired'],
@@ -558,6 +560,10 @@ describe('credential pairs, round 2: the rest of the class', () => {
   it('the bound on inner values read again is per value: a later value gets its own', () => {
     const atBound = `password="${'token=a1 '.repeat(8)}"`;
     expect(redactText(`${atBound} ${atBound} tail`).endsWith(' tail')).toBe(true);
+  });
+
+  it('only inner values read again count against the bound: values that start after the value do not', () => {
+    expect(redactText(`auth=${'pw= '.repeat(12)}x tail`)).toBe('auth=<redacted> tail');
   });
 
   it('past the bound on inner values read again, the rest of the text is replaced (fails closed)', () => {

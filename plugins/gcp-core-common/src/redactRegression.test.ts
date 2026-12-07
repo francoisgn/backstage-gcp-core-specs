@@ -146,6 +146,13 @@ describe('redactText against its earlier versions (old versus new)', () => {
   });
 
   it.each([
+    [`"auth": {\n  "password": "${S}"\n}`, '"auth": {\n  "password": <redacted>\n}'],
+    [`auth: {"\n  password: ${S}`, 'auth: {"\n  password: <redacted>'],
+  ])('a value made only of opening punctuation holds nothing and stays readable: %j becomes %j', (text, expected) => {
+    expect(redactText(text)).toBe(expected);
+  });
+
+  it.each([
     ['token={Zq7xW}', 'token=<redacted>'],
     ['auth: {"user": "bob"}', 'auth: <redacted> "bob"}'],
   ])('a value without an inner credential key is hidden as before: %j', (text, expected) => {
@@ -197,6 +204,7 @@ describe('a value being replaced that holds many pairs, a secret holding a key, 
     `<pass>password="<${S}>"</pass>`,
     `<password>pin=1 ${S}</password>`,
     `<secret>token: a b ${S} c</secret>`,
+    `<auth>password <${S}></auth>`,
   ])('a pair inside a credential element keeps its value hidden: %j', text => {
     expect(redactText(text)).not.toContain(S);
   });
