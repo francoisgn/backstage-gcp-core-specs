@@ -59,24 +59,20 @@ describe('redactText: no rule backtracks on a failing shape', () => {
 });
 
 describe('isResourceName', () => {
-  it.each(['folders/123/projects/demo-a', 'organizations/ORG_ID/folders/FOLDER_ID_000000/projects/demo-project-1', 'projects/p/', 'aa/b'])(
+  it.each(['folders/123/projects/demo-a', 'organizations/ORG_ID/folders/FOLDER_ID_000000/projects/demo-project-1', 'projects/p/', 'aa/b', `aa/${'b'.repeat(63)}`, 'aB/1/cc/-'])(
     '%s is a resource name',
     word => expect(isResourceName(word)).toBe(true),
   );
 
-  it.each(['', 'projects', 'projects/', 'a/b', '1a/b', 'aa//b', 'aa/b/c', 'aa/b//', 'aa/b=', 'aa/aaa/a', `aa/${'b'.repeat(64)}`, '/aa/b'])(
+  it.each(['', 'projects', 'projects/', 'a/b', '1a/b', 'aa//b', 'aa/b/c', 'aa/b//', 'aa/b=', 'aa/aaa/a', `aa/${'b'.repeat(64)}`, '/aa/b', 'Aa/b', 'a1/b', 'aa/b/1a/c', 'aa/b/cc', 'aa/b/cc/'])(
     '%j is not a resource name',
     word => expect(isResourceName(word)).toBe(false),
   );
 
-  it('agrees with the reading "collection/id" repeated, on every word over a small alphabet', () => {
-    const PAIR = /^[a-z][a-zA-Z]+\/[A-Za-z0-9_-]{1,63}$/;
-    const reference = (w: string) => {
-      const parts = w.replace(/\/$/, '').split('/');
-      if (parts.length % 2) return false;
-      for (let i = 0; i < parts.length; i += 2) if (!PAIR.test(`${parts[i]}/${parts[i + 1]}`)) return false;
-      return true;
-    };
+  it('agrees with one unambiguous pattern of the same grammar, on every word over a small alphabet', () => {
+    // Independent of the split: a collection and an id never hold `/`, so this pattern reads each word one way only.
+    const reference = (w: string) =>
+      /^[a-z][a-zA-Z]+\/[A-Za-z0-9_-]{1,63}(?:\/[a-z][a-zA-Z]+\/[A-Za-z0-9_-]{1,63})*\/?$/.test(w);
     const alphabet = ['a', 'B', '/', '1', '-'];
     let words = [''];
     let checked = 0;
