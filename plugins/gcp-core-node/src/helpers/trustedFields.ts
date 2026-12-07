@@ -2,10 +2,11 @@ import { GcpCoreError, isValidEmail, normalizeEmail } from '@gcp-backstage/backs
 
 /**
  * Fields a plugin sets itself (plugin id, action, project id, actor e-mail, dates) are written into tickets, merge
- * request titles and commit messages as they are, so that they can be copied and searched. They are not neutralised
- * like user text (helpers/inertText): they are checked against a strict format instead, and a value outside it is
- * refused (INVALID_REQUEST), never rewritten. The formats hold no forge or Markdown markup: no `#`, `!`, `&`, `$`, `/`,
- * `:`, `[`, `(`, `<`, `|`, `{`, space, no `@` after a non-word character, no `www.` host.
+ * request titles and commit messages byte for byte, so that they can be copied and searched, with one exception: a
+ * part a forge reads as a reference gets a zero-width space (see writtenValue). They are not neutralised like user
+ * text (helpers/inertText): they are checked against a strict format instead, and a value outside it is refused
+ * (INVALID_REQUEST), never rewritten. The formats hold no forge or Markdown markup: no `#`, `!`, `&`, `$`, `/`, `:`,
+ * `[`, `(`, `<`, `|`, `{`, space, no `@` after a non-word character, no `www.` host.
  */
 const FORMATS = {
   /** Backstage plugin id, kebab case (e.g. `gcp-api-allowlist`). */
@@ -38,24 +39,55 @@ export function trustedField(kind: TrustedFieldKind, value: string): string {
 /** Pattern of an ISO date or timestamp inside free text (kept as it is by helpers/inertText). */
 export const ISO_DATE_SOURCE = FORMATS.date.source.slice(1, -1);
 
+/** `*` in `gcpCore.referencePrefixes`: every digit run after a hyphen is broken. */
+const ANY_PREFIX = '*';
+/** A tracker key or an autolink prefix: a letter, then letters, digits, `_` or `-` (`PROJ`, `TICKET-`). */
+const PREFIX = /^[A-Za-z][A-Za-z0-9_-]{0,31}$/;
+
 /**
- * A reference-like part of a trusted value: a word that starts with a letter, then `-` and a digit run that ends the
- * word (`gh-12`, a tracker key `proj-12`, and inside a longer value `my-gh-12`, `ab2-12`, `gh-12-x`,
- * `demo-project-001`, `ops-12@example.com`). A forge or tracker that matches references without regard to case (an
- * external tracker key, a custom autolink prefix, `GH-12`) could read it as one, wherever it stands in the value. Such a
- * value is not kept as it is inside user text, and is written with a zero-width space before each such digit run
- * (the same break helpers/inertText puts in user text).
+ * `gcpCore.referencePrefixes` checked: tracker keys and autolink prefixes (`PROJ`, `TICKET-`; at most 32 characters,
+ * a letter first), or `*`. Anything else is CONFIG_INVALID at start.
  */
-const REFERENCE_LIKE = /(?<![A-Za-z0-9_])([A-Za-z][A-Za-z0-9_]*-)(\d+)(?![A-Za-z0-9_])/g;
-
-const hasReference = (value: string) => value.search(REFERENCE_LIKE) >= 0;
-
-/** A trusted value (project id, actor e-mail) as written into a ticket or change request (see REFERENCE_LIKE). */
-export function writtenValue(value: string): string {
-  return value.replace(REFERENCE_LIKE, '$1\u200B$2');
+export function referencePrefixes(values: readonly string[] | undefined): string[] {
+  for (const v of values ?? []) {
+    if (typeof v !== 'string' || (v !== ANY_PREFIX && !PREFIX.test(v))) {
+      throw new GcpCoreError('CONFIG_INVALID', 'gcpCore.referencePrefixes holds an entry that is not a tracker key, an autolink prefix or *');
+    }
+  }
+  return [...(values ?? [])];
 }
 
-/** Trusted values that may be kept as they are inside user text: a value with a reference-like part is left out. */
-export function keepable(values: readonly string[]): string[] {
-  return values.filter(v => !hasReference(v));
+const escape = (s: string) => s.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&');
+const rules = new Map<string, RegExp>();
+
+/**
+ * Where a zero-width space goes in a trusted value. By default, only where a forge reads a reference without any
+ * configuration: after a sigil before a word character (issue `#`, merge request `!`, epic `&`, snippet `$`, milestone
+ * `%`, as in user text: `a%12@…`), before the digits of a `gh-<digits>` or `gl-<digits>` word wherever it stands
+ * (`GH-12` is a GitHub issue reference: https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/autolinked-references-and-urls),
+ * and before the digits of a value that is a whole reference shape (`abcd-12`). A Google project id such as
+ * `my-project-123456` is written as it is. With prefixes, also before the digits after each prefix, any case, with or
+ * without a hyphen (`PROJ`: `proj-12`, `proj12`); with `*`, before every digit run that follows a hyphen
+ * (`my-project-123456` included: such an id can then no longer be copied or searched byte for byte from the ticket).
+ */
+function breakRule(prefixes: readonly string[]): RegExp {
+  const key = prefixes.join('\n');
+  let rule = rules.get(key);
+  if (!rule) {
+    const configured = prefixes.filter(p => p !== ANY_PREFIX).map(p => `${escape(p)}-?`);
+    const after = ['g[hl]-', ...configured, ...(prefixes.includes(ANY_PREFIX) ? ['-'] : [])];
+    rule = new RegExp(`(?<=[#!&$%])(?=\\w)|(?<=${after.map(p => `(?:${p})`).join('|')})(?=\\d)|(?<=^[a-z]+-)(?=\\d+$)`, 'gi');
+    rules.set(key, rule);
+  }
+  return rule;
+}
+
+/** A trusted value (project id, actor e-mail) as written into a ticket or change request (see breakRule). */
+export function writtenValue(value: string, prefixes: readonly string[] = []): string {
+  return value.replace(breakRule(prefixes), '\u200B');
+}
+
+/** Trusted values that may be kept as they are inside user text: those written without a break. */
+export function keepable(values: readonly string[], prefixes: readonly string[] = []): string[] {
+  return values.filter(v => writtenValue(v, prefixes) === v);
 }

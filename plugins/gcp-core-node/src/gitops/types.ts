@@ -29,7 +29,8 @@ export interface GitOpsChangeRequestInput {
   labels?: string[];
   /**
    * Lowercased e-mail of the requester, written in the description and the audit, never as a commit author. Written
-   * as it is: a value outside the strict e-mail format of helpers/trustedFields is refused (INVALID_REQUEST).
+   * byte for byte, except a part a forge reads as a reference (helpers/trustedFields, writtenValue); a value outside
+   * the strict e-mail format of helpers/trustedFields is refused (INVALID_REQUEST).
    */
   actorEmail: string;
   /**

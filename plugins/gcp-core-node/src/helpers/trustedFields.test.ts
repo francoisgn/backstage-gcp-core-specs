@@ -1,7 +1,7 @@
 import { isValidEmail, normalizeEmail } from '@gcp-backstage/backstage-plugin-gcp-core-common';
-import { keepable, trustedField, writtenValue } from './trustedFields';
+import { keepable, referencePrefixes, trustedField, writtenValue } from './trustedFields';
 
-describe('trusted plugin fields: inserted as they are, or refused', () => {
+describe('trusted plugin fields: checked, or refused', () => {
   it.each([
     ['plugin', 'gcp-api-allowlist'],
     ['plugin', 'gcp-spend-protection'],
@@ -94,39 +94,83 @@ describe('trusted plugin fields: inserted as they are, or refused', () => {
   });
 });
 
-describe('a trusted value never carries a reference-like part into forge text', () => {
-  // What a forge or tracker may read as a reference, any case: a word that starts with a letter, `-`, digits.
-  const REFERENCE = /\b[A-Za-z][A-Za-z0-9_]*-\d+\b/;
-  const REFERENCE_LIKE_IDS = ['gh-123', 'gl-123456', 'ab2-123', 'my-gh-123', 'gh-123-x', 'demo-project-001', 'a1-b2-33', 'proj-12-34', 'x-1-y-2'];
-  const PLAIN_IDS = ['demo-project-x1', 'abcdef', 'demo-project', 'abc123def', 'a-1b2c3'];
+const ZW = '\u200B';
 
-  it.each(REFERENCE_LIKE_IDS)('%s is not kept, and is written broken', id => {
-    expect(trustedField('projectId', id)).toBe(id);
-    expect(keepable([id])).toEqual([]);
-    expect(writtenValue(id)).not.toMatch(REFERENCE);
-    expect(writtenValue(id).replace(/\u200B/g, '')).toBe(id);
+describe('a trusted value, by default: only what a forge reads without configuration is broken', () => {
+  // Google's generated project ids (`words-words-123456`), and e-mails with digits, stay byte for byte: copy and search work.
+  it.each(['demo-project-001', 'my-project-123456', 'fluent-horizon-123456', 'abc123def', 'a1-b2-33', 'proj-12-34', 'x-1-y-2', 'abcdef', 'dev2@example.com', 'ops-12@example.com', 'ops@xn--12-abc.example.com', 'my-1a-12'])(
+    '%s is kept and written as it is',
+    value => {
+      expect(keepable([value])).toEqual([value]);
+      expect(writtenValue(value)).toBe(value);
+    },
+  );
+
+  it.each([
+    // GitHub's `GH-<number>` and GitLab's `GL-<number>` words, anywhere, whatever stands around them.
+    ['gh-123456', `gh-${ZW}123456`],
+    ['gl-123456', `gl-${ZW}123456`],
+    ['my-gh-123', `my-gh-${ZW}123`],
+    ['gh-123-x', `gh-${ZW}123-x`],
+    ['demo-gl-1a', `demo-gl-${ZW}1a`],
+    ['_gh-1@example.com', `_gh-${ZW}1@example.com`],
+    ['1gh-1@example.com', `1gh-${ZW}1@example.com`],
+    ['gh-1_x@example.com', `gh-${ZW}1_x@example.com`],
+    ['agh-12@example.com', `agh-${ZW}12@example.com`],
+    // Sigils (issue `#`, merge request `!`, epic `&`, snippet `$`, milestone `%`), as in user text.
+    ['a%12@example.com', `a%${ZW}12@example.com`],
+    ['ops%team@example.com', `ops%${ZW}team@example.com`],
+    // The whole value shaped like a reference, the rule of 0.x.
+    ['abcd-12', `abcd-${ZW}12`],
+    ['project-123456', `project-${ZW}123456`],
+  ])('%s is not kept, and is written %j', (value, written) => {
+    expect(keepable([value])).toEqual([]);
+    expect(writtenValue(value)).toBe(written);
   });
 
-  it.each(PLAIN_IDS)('%s is kept and written as it is', id => {
-    expect(keepable([id])).toEqual([id]);
-    expect(writtenValue(id)).toBe(id);
-  });
-
-  it('an actor e-mail with a reference-like local part is treated the same way', () => {
-    expect(keepable(['ops-12@example.com', 'dev2@example.com'])).toEqual(['dev2@example.com']);
-    expect(writtenValue('ops-12@example.com')).not.toMatch(REFERENCE);
-  });
-
-  it('every valid project id over a small alphabet: kept exactly when it holds no reference, written without one', () => {
-    const alphabet = ['a', 'b', '1', '2', '-'];
+  it('every valid project id over a small alphabet: broken exactly where a forge reads a reference, nothing else changed', () => {
+    const alphabet = ['a', 'g', 'h', 'l', '1', '-'];
     const ids: string[] = [];
     const walk = (prefix: string) => {
       if (prefix.length >= 6 && /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(prefix)) ids.push(trustedField('projectId', prefix));
       if (prefix.length < 8) for (const c of alphabet) walk(prefix + c);
     };
-    for (const c of ['a', 'b']) walk(c);
-    expect(ids.length).toBeGreaterThan(10_000);
-    const wrong = ids.filter(id => (keepable([id]).length === 1) === REFERENCE.test(id) || REFERENCE.test(writtenValue(id)));
+    for (const c of ['a', 'g', 'h']) walk(c);
+    expect(ids.length).toBeGreaterThan(50_000);
+    const FORGE_READS = /g[hl]-\d|^[a-z]+-\d+$/i;
+    const wrong = ids.filter(id => {
+      const w = writtenValue(id);
+      return w.replace(/\u200B/g, '') !== id || FORGE_READS.test(w) || (w === id) === FORGE_READS.test(id) || (keepable([id]).length === 1) !== (w === id);
+    });
     expect(wrong).toEqual([]);
+  });
+});
+
+describe('a trusted value with operator reference prefixes (gcpCore.referencePrefixes)', () => {
+  it.each([
+    [['PROJ'], 'my-proj-12', `my-proj-${ZW}12`],
+    [['PROJ'], 'proj12abc', `proj${ZW}12abc`],
+    [['proj', 'OPS'], 'ops-12@example.com', `ops-${ZW}12@example.com`],
+    [['PROJ'], 'demo-project-001', 'demo-project-001'],
+    [['TICKET-'], 'x-ticket-9z', `x-ticket-${ZW}9z`],
+    [['*'], 'demo-project-001', `demo-project-${ZW}001`],
+    [['*'], 'ops-12@example.com', `ops-${ZW}12@example.com`],
+    [['*'], 'ops@xn--12-abc.example.com', `ops@xn--${ZW}12-abc.example.com`],
+    [['*'], 'my-1a-12', `my-${ZW}1a-${ZW}12`],
+    [['*'], 'abc123def', 'abc123def'],
+    [['*'], 'gh-12', `gh-${ZW}12`],
+    [['PROJ', '*'], 'a%12@example.com', `a%${ZW}12@example.com`],
+  ] as const)('%j: %s is written %j', (prefixes, value, written) => {
+    expect(writtenValue(value, prefixes)).toBe(written);
+    expect(keepable([value], prefixes)).toEqual(written === value ? [value] : []);
+  });
+
+  it('accepts tracker keys and autolink prefixes, and `*`', () => {
+    expect(referencePrefixes(['PROJ', 'ops', 'TICKET-', 'A_B', '*'])).toEqual(['PROJ', 'ops', 'TICKET-', 'A_B', '*']);
+    expect(referencePrefixes(undefined)).toEqual([]);
+  });
+
+  it.each([[['']], [['a b']], [['x'.repeat(33)]], [['pro#j']], [['-x']], [['1abc']]])('refuses %j (CONFIG_INVALID)', prefixes => {
+    expect(() => referencePrefixes(prefixes)).toThrow(expect.objectContaining({ code: 'CONFIG_INVALID' }));
   });
 });

@@ -6,7 +6,7 @@ import { expectInert, HOSTILE, parsedTrailers, SKIP_DIRECTIVE, TRAILER_LINE } fr
 // A script URL a hostile provider could return (built so linters do not flag the test itself).
 const SCRIPT_URL = ['java', 'script:alert(1)'].join('');
 // A project id with digits (they used to be broken by the inert-text rules).
-const PID = 'demo-project-x01';
+const PID = 'demo-project-001';
 // A requester-chosen title shaped like a git trailer, and the zero-width space that breaks it.
 const FORGED = 'Co-authored-by: Mallory <victim@example.com>';
 const ZW = '\u200B';
@@ -312,7 +312,7 @@ describe('GitHub GitOps provider', () => {
   it('plugin fields stay intact in the title, commit message and requester line', async () => {
     const { fetch, seen } = host(route);
     const g = createGithubGitOpsProvider({ token: 'ghp', shadowMode: false, fetch });
-    const title = 'Budget of demo-project-x01: 500 EUR from 2026-12-06';
+    const title = 'Budget of demo-project-001: 500 EUR from 2026-12-06';
     await g.openChangeRequest({ ...input, repository: 'o/iac', title, projectId: PID, actorEmail: 'dev2@example.com', mutations: [replaceFileMutation('env/a.json', '{}\n')] });
     const pr = seen.find(s => s.method === 'POST' && s.url.pathname === `${R}/pulls`)!.body;
     expect(pr.title).toBe(title);
@@ -328,19 +328,29 @@ describe('GitHub GitOps provider', () => {
     expect(pr.title).not.toMatch(/\b[a-z]+-\d/i);
   });
 
-  it('a requester e-mail with a reference-like local part is not written as a reference', async () => {
+  it('a requester e-mail is written as it is by default, broken with a matching reference prefix', async () => {
+    for (const [prefixes, broken] of [[undefined, false], [['ops'], true], [['*'], true]] as const) {
+      const { fetch, seen } = host(route);
+      const g = createGithubGitOpsProvider({ token: 'ghp', shadowMode: false, fetch, referencePrefixes: prefixes });
+      await g.openChangeRequest({ ...input, repository: 'o/iac', actorEmail: 'ops-12@example.com', mutations: [replaceFileMutation('env/a.json', '{}\n')] });
+      const pr = seen.find(s => s.method === 'POST' && s.url.pathname === `${R}/pulls`)!.body;
+      expect([prefixes, /ops-\d/.test(pr.body)]).toEqual([prefixes, !broken]);
+      expect(pr.body.replace(/\u200B/g, '')).toContain('Requested by: ops-12@example.com');
+    }
+  });
+
+  it('a gh-<digits> word in the requester e-mail is broken by default', async () => {
     const { fetch, seen } = host(route);
     const g = createGithubGitOpsProvider({ token: 'ghp', shadowMode: false, fetch });
-    await g.openChangeRequest({ ...input, repository: 'o/iac', actorEmail: 'ops-12@example.com', mutations: [replaceFileMutation('env/a.json', '{}\n')] });
+    await g.openChangeRequest({ ...input, repository: 'o/iac', actorEmail: 'gh-12@example.com', mutations: [replaceFileMutation('env/a.json', '{}\n')] });
     const pr = seen.find(s => s.method === 'POST' && s.url.pathname === `${R}/pulls`)!.body;
-    expect(pr.body).not.toMatch(/\b[a-z][a-z0-9_]*-\d/i);
-    expect(pr.body.replace(/\u200B/g, '')).toContain('Requested by: ops-12@example.com');
+    expect(pr.body).not.toMatch(/gh-\d/);
   });
 
   it('plugin fields stay intact in the description and in an explicit commit message', async () => {
     const { fetch, seen } = host(route);
     const g = createGithubGitOpsProvider({ token: 'ghp', shadowMode: false, fetch });
-    const text = 'Budget of demo-project-x01 for dev2@example.com';
+    const text = 'Budget of demo-project-001 for dev2@example.com';
     await g.openChangeRequest({
       ...input,
       repository: 'o/iac',

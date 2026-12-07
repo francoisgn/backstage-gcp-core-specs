@@ -7,7 +7,7 @@ import { createGithubIssueItsmHook, createGitlabIssueItsmHook, createJiraItsmHoo
 // A script URL a hostile provider could return (built so linters do not flag the test itself).
 const SCRIPT_URL = ['java', 'script:alert(1)'].join('');
 // A project id with digits (they used to be broken by the inert-text rules).
-const PID = 'demo-project-x01';
+const PID = 'demo-project-001';
 
 const input: ItsmRecordInput = {
   plugin: 'gcp-api-allowlist',
@@ -163,22 +163,22 @@ describe('ITSM ticket text from user input', () => {
       ...input,
       projectId: PID,
       actorEmail: 'dev2@example.com',
-      summary: 'Budget exception request for demo-project-x01: 500 until 2026-12-31',
-      details: { requestId: 'demo-project-x01', by: 'dev2@example.com' },
+      summary: 'Budget exception request for demo-project-001: 500 until 2026-12-31',
+      details: { requestId: 'demo-project-001', by: 'dev2@example.com' },
     };
     const { fetch, seen } = fake(() => ({ status: 201, json: { iid: 1, web_url: 'https://gitlab.example.com/g/p/-/issues/1' } }));
     await createGitlabIssueItsmHook({ baseUrl: 'https://gitlab.example.com', project: 'g/p', token: 't', fetch }).recordEvent(trusted);
     const body = JSON.parse(seen[0].body!);
-    expect(body.title).toBe('[gcp-api-allowlist] demo-project-x01: Budget exception request for demo-project-x01: 500 until 2026-12-31');
+    expect(body.title).toBe('[gcp-api-allowlist] demo-project-001: Budget exception request for demo-project-001: 500 until 2026-12-31');
     const lines: string[] = body.description.split('\n');
-    expect(lines).toEqual(expect.arrayContaining(['Plugin: gcp-api-allowlist', 'Action: api.toggle', 'Project: demo-project-x01', 'Actor: dev2@example.com']));
-    expect(body.description).toContain('requestId: demo-project-x01');
+    expect(lines).toEqual(expect.arrayContaining(['Plugin: gcp-api-allowlist', 'Action: api.toggle', 'Project: demo-project-001', 'Actor: dev2@example.com']));
+    expect(body.description).toContain('requestId: demo-project-001');
     expect(body.description).toContain('by: dev2@example.com');
     const { fetch: f2, seen: s2 } = fake(() => ({ status: 201, json: { key: 'C-1' } }));
     await createJiraItsmHook({ flavor: 'cloud', baseUrl: 'https://jira.example.com', projectKey: 'C', authType: 'basic', email: 'bot@example.com', token: 't', fetch: f2 }).recordEvent(trusted);
     const fields = JSON.parse(s2[0].body!).fields;
-    expect(fields.summary).toBe('[gcp-api-allowlist] demo-project-x01: Budget exception request for demo-project-x01: 500 until 2026-12-31');
-    expect(JSON.stringify(fields.description)).toContain('"Project: demo-project-x01"');
+    expect(fields.summary).toBe('[gcp-api-allowlist] demo-project-001: Budget exception request for demo-project-001: 500 until 2026-12-31');
+    expect(JSON.stringify(fields.description)).toContain('"Project: demo-project-001"');
   });
   it('Jira: user text is capped and Data Center wiki mentions are not formed', async () => {
     const { fetch, seen } = fake(() => ({ status: 201, json: { key: 'C-1' } }));
@@ -206,17 +206,17 @@ describe('ITSM ticket text from user input', () => {
   });
 
   it('every body keeps the trusted values inside the user text (Jira Cloud, Jira Data Center, GitLab, GitHub)', async () => {
-    const trusted = { ...input, projectId: PID, actorEmail: 'dev2@example.com', summary: 'For demo-project-x01 by dev2@example.com', details: {} };
+    const trusted = { ...input, projectId: PID, actorEmail: 'dev2@example.com', summary: 'For demo-project-001 by dev2@example.com', details: {} };
     const { fetch, seen } = fake(() => ({ status: 201, json: { iid: 1, number: 1, key: 'C-1' } }));
     await createJiraItsmHook({ flavor: 'cloud', baseUrl: 'https://jira.example.com', projectKey: 'C', authType: 'basic', email: 'bot@example.com', token: 't', fetch }).recordEvent(trusted);
     await createJiraItsmHook({ flavor: 'dc', baseUrl: 'https://jira.example.com', projectKey: 'C', authType: 'bearer', token: 't', fetch }).recordEvent(trusted);
     await createGitlabIssueItsmHook({ baseUrl: 'https://gitlab.example.com', project: 'g/p', token: 't', fetch }).recordEvent(trusted);
     await createGithubIssueItsmHook({ repository: 'o/r', token: 't', fetch }).recordEvent(trusted);
     const [cloud, dc, gl, gh] = seen.map(s => JSON.parse(s.body!));
-    expect(JSON.stringify(cloud.fields.description)).toContain('"For demo-project-x01 by dev2@example.com"');
-    expect(dc.fields.description.split('\n')).toContain('For demo-project-x01 by dev2@example.com');
-    expect(gl.description.split('\n')).toContain('For demo-project-x01 by dev2@example.com');
-    expect(gh.body.split('\n')).toContain('For demo-project-x01 by dev2@example.com');
+    expect(JSON.stringify(cloud.fields.description)).toContain('"For demo-project-001 by dev2@example.com"');
+    expect(dc.fields.description.split('\n')).toContain('For demo-project-001 by dev2@example.com');
+    expect(gl.description.split('\n')).toContain('For demo-project-001 by dev2@example.com');
+    expect(gh.body.split('\n')).toContain('For demo-project-001 by dev2@example.com');
   });
 
   it('a project id shaped like an issue reference (gh-123) is never written as one', async () => {
@@ -232,18 +232,32 @@ describe('ITSM ticket text from user input', () => {
     expect(gh.body.split('\n')).toContain('Project: gh-\u200B123456');
   });
 
-  it('a project id or an actor e-mail with a reference-like part inside is never written as one', async () => {
-    const tail = 'demo-gh-123';
-    const ref = { ...input, projectId: tail, actorEmail: 'ops-12@example.com', summary: 'About demo-gh-123 by ops-12@example.com', details: {} };
+  it('by default, a gh-<digits> word inside a project id is broken, an ordinary id or e-mail is written byte for byte', async () => {
+    const ref = { ...input, projectId: 'demo-gh-123', actorEmail: 'ops-12@example.com', summary: 'About demo-gh-123 by ops-12@example.com', details: {} };
     const { fetch, seen } = fake(() => ({ status: 201, json: { iid: 1, number: 1, key: 'C-1' } }));
     await createGithubIssueItsmHook({ repository: 'o/r', token: 't', fetch }).recordEvent(ref);
     await createJiraItsmHook({ flavor: 'dc', baseUrl: 'https://jira.example.com', projectKey: 'C', authType: 'bearer', token: 't', fetch }).recordEvent(ref);
     for (const body of seen.map(s => JSON.parse(s.body!))) {
       for (const text of [body.title ?? body.fields.summary, body.body ?? body.fields.description]) {
-        expect(text).not.toMatch(/\b[a-z][a-z0-9_]*-\d/i);
+        expect(text).not.toMatch(/gh-\d/i);
         expect(text.replace(/\u200B/g, '')).toContain('demo-gh-123');
       }
+      expect(body.body ?? body.fields.description).toContain('Actor: ops-12@example.com');
     }
+  });
+
+  it.each([[['OPS']], [['*']]])('with reference prefixes %j, a matching e-mail is broken in every body', async prefixes => {
+    const ref = { ...input, projectId: PID, actorEmail: 'ops-12@example.com', summary: 'By ops-12@example.com', details: {} };
+    const { fetch, seen } = fake(() => ({ status: 201, json: { iid: 1, number: 1, key: 'C-1' } }));
+    await createGithubIssueItsmHook({ repository: 'o/r', token: 't', fetch, referencePrefixes: prefixes }).recordEvent(ref);
+    await createGitlabIssueItsmHook({ baseUrl: 'https://gitlab.example.com', project: 'g/p', token: 't', fetch, referencePrefixes: prefixes }).recordEvent(ref);
+    await createJiraItsmHook({ flavor: 'cloud', baseUrl: 'https://jira.example.com', projectKey: 'C', authType: 'basic', email: 'bot@example.com', token: 't', fetch, referencePrefixes: prefixes }).recordEvent(ref);
+    for (const body of seen.map(s => JSON.stringify(JSON.parse(s.body!)))) {
+      expect(body).not.toMatch(/ops-\d/i);
+      expect(body.replace(/\u200B/g, '')).toContain('ops-12@example.com');
+    }
+    // Only `*` breaks the ordinary project id.
+    expect(JSON.stringify(seen.map(s => s.body)).includes('demo-project-001')).toBe(prefixes[0] !== '*');
   });
 
   it('details lines are written as `key: value`, with no mark before them (git reads no trailer in a ticket)', async () => {

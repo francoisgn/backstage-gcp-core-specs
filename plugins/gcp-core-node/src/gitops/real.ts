@@ -1,10 +1,10 @@
 import { GcpCoreError, safeErrorSummary, GitOpsChangeRequestRef, PipelineState, PipelineStatus } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import { createHeaderAuth } from '../auth/headerAuth';
 import { createGcpHttpClient, GcpHttpClient } from '../auth/http';
-import { githubHeaders, githubRepo, gitlabHeaders, HttpSeams } from '../itsm/real';
+import { githubHeaders, githubRepo, gitlabHeaders, HttpSeams, ReferenceOptions } from '../itsm/real';
 import { inertBlock, inertLine, inertText } from '../helpers/inertText';
 import { safeLink } from '../helpers/safeLink';
-import { keepable, trustedField, writtenValue } from '../helpers/trustedFields';
+import { keepable, referencePrefixes, trustedField, writtenValue } from '../helpers/trustedFields';
 import { planMutations } from './mutations';
 import type { GcpGitOpsProvider, GitOpsChangeRequestInput, GitOpsFileVersion } from './types';
 
@@ -38,21 +38,22 @@ export function branchName(name: string): string {
 }
 
 /**
- * The plugin's own fields, checked against their strict format (helpers/trustedFields) and then written as they are;
- * an invalid value is refused (INVALID_REQUEST) before anything is read or written.
+ * The plugin's own fields, checked against their strict format (helpers/trustedFields) and then written byte for
+ * byte, except a part a forge reads as a reference (writtenValue); an invalid value is refused (INVALID_REQUEST) before
+ * anything is read or written. Returns the values kept intact inside user text (keepable).
  */
-function trusted(input: GitOpsChangeRequestInput): string[] {
+function trusted(input: GitOpsChangeRequestInput, prefixes: readonly string[]): string[] {
   const keep = [trustedField('actorEmail', input.actorEmail)];
   if (input.projectId !== undefined) keep.push(trustedField('projectId', input.projectId));
-  return keepable(keep);
+  return keepable(keep, prefixes);
 }
 
 /**
  * MR/PR body: the user's description inert (helpers/inertText; no line reads as a git trailer, since a merge commit can
- * carry it), then the requester as it is.
+ * carry it), then the requester (writtenValue).
  */
-function describe(input: GitOpsChangeRequestInput, keep: string[]): string {
-  return `${inertBlock(input.description, 8000, keep, { trailers: true })}\n\nRequested by: ${writtenValue(input.actorEmail)}`;
+function describe(input: GitOpsChangeRequestInput, keep: string[], prefixes: readonly string[]): string {
+  return `${inertBlock(input.description, 8000, keep, { trailers: true })}\n\nRequested by: ${writtenValue(input.actorEmail, prefixes)}`;
 }
 
 /**
@@ -110,8 +111,9 @@ function gitlabState(status?: string): PipelineState {
  * (https://docs.gitlab.com/api/merge_requests/) and its `head_pipeline`. In shadow mode it reads and plans only.
  */
 export function createGitlabGitOpsProvider(
-  options: { baseUrl: string; token: string; defaultBranch?: string; shadowMode: boolean } & HttpSeams,
+  options: { baseUrl: string; token: string; defaultBranch?: string; shadowMode: boolean } & HttpSeams & ReferenceOptions,
 ): GcpGitOpsProvider {
+  const prefixes = referencePrefixes(options.referencePrefixes);
   const http: GcpHttpClient = createGcpHttpClient({ auth: createHeaderAuth(gitlabHeaders(options.token)), fetch: options.fetch, sleep: options.sleep, telemetry: options.telemetry });
   const api = `${trimSlash(options.baseUrl)}/api/v4`;
   const project = (repo: string) => `${api}/projects/${encodeURIComponent(repo)}`;
@@ -155,7 +157,7 @@ export function createGitlabGitOpsProvider(
       return (await readFileVersion(repo, path, ref))?.content;
     },
     async openChangeRequest(input) {
-      const keep = trusted(input);
+      const keep = trusted(input, prefixes);
       const base = input.baseBranch ?? (await defaultBranch(input.repository));
       const files = await planMutations(input.mutations, p => readFileVersion(input.repository, p, base).then(v => v?.content));
       if (files.length === 0) return { status: 'no_change', files };
@@ -183,7 +185,7 @@ export function createGitlabGitOpsProvider(
           source_branch: branch,
           target_branch: base,
           title: titleOf(input, keep),
-          description: describe(input, keep),
+          description: describe(input, keep, prefixes),
           remove_source_branch: true,
           ...(input.labels?.length ? { labels: input.labels.join(',') } : {}),
         },
@@ -228,8 +230,9 @@ function githubState(runs: Array<{ status?: string; conclusion?: string | null }
  * for the pipeline status. In shadow mode it reads and plans only.
  */
 export function createGithubGitOpsProvider(
-  options: { apiBaseUrl?: string; token: string; defaultBranch?: string; shadowMode: boolean } & HttpSeams,
+  options: { apiBaseUrl?: string; token: string; defaultBranch?: string; shadowMode: boolean } & HttpSeams & ReferenceOptions,
 ): GcpGitOpsProvider {
+  const prefixes = referencePrefixes(options.referencePrefixes);
   const http = createGcpHttpClient({ auth: createHeaderAuth(githubHeaders(options.token)), fetch: options.fetch, sleep: options.sleep, telemetry: options.telemetry });
   const api = trimSlash(options.apiBaseUrl ?? 'https://api.github.com');
   const repoUrl = (repo: string) => `${api}/repos/${githubRepo(repo)}`;
@@ -284,7 +287,7 @@ export function createGithubGitOpsProvider(
       return { content, commitSha: commits[0]?.sha ?? '' };
     },
     async openChangeRequest(input) {
-      const keep = trusted(input);
+      const keep = trusted(input, prefixes);
       const repo = repoUrl(input.repository);
       const base = input.baseBranch ?? (await defaultBranch(input.repository));
       const files = await planMutations(input.mutations, p => readFile(input.repository, p, base));
@@ -318,7 +321,7 @@ export function createGithubGitOpsProvider(
         () =>
           req<{ number?: number; html_url?: string }>(`${repo}/pulls`, 'pulls.create', {
             method: 'POST',
-            body: { title: titleOf(input, keep), head: branch, base, body: describe(input, keep) },
+            body: { title: titleOf(input, keep), head: branch, base, body: describe(input, keep, prefixes) },
           }),
       );
       const warnings: string[] = [];

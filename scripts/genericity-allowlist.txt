@@ -57,3 +57,6 @@ email  plugins/gcp-core-common/src/email.test.ts  a@example.xn  # e-mail format 
 email  plugins/gcp-core-node/src/helpers/trustedFields.test.ts  dev@example.xn  # e-mail format test: a top-level domain in its xn-- form (xn--zckzah, an IANA IDN test TLD), no real address
 gcp-project-id  plugins/gcp-core-node/src/itsm/real.test.ts  gh-123456  # synthetic project id shaped like an issue reference (test of the reference rule)
 gcp-project-id  plugins/gcp-core-node/src/gitops/real.test.ts  gl-123456  # synthetic project id shaped like an issue reference (test of the reference rule)
+gcp-project-id  plugins/gcp-core-node/src/itsm/real.test.ts  demo-gh-123  # synthetic project id holding a gh-<digits> word (test of the default reference rule)
+url-host  plugins/gcp-core-common/src/credentialPairs.ts  www.unicode.org  # Unicode confusables data (UTS #39) cited by the look-alike letter map
+url-host  plugins/gcp-core-common/src/credentialPairs.ts  www.iana.org  # IANA HTTP Authentication Scheme Registry cited by the scheme rule

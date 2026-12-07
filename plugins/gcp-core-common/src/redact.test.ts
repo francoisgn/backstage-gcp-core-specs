@@ -365,4 +365,172 @@ describe('the userinfo rule is linear on runs separated by white space', () => {
     redactUserinfo(unit.repeat(500_000 / unit.length));
     expect(Date.now() - started).toBeLessThan(1000);
   });
+
+  // At this size a backward search that leaves its run (back to the start of the text, for every run) takes about a
+  // second, a search bounded to the run a few milliseconds: the bound decides, not the test timeout.
+  it.each([': ', 'a ', '[\n', ' /', '@ '])('%j repeated to 40,000 characters, well under the quadratic time', unit => {
+    const started = Date.now();
+    redactUserinfo(unit.repeat(40_000 / unit.length));
+    expect(Date.now() - started).toBeLessThan(250);
+  }, 60_000);
+});
+
+const S = 'Zq7xW';
+
+describe('glued credential names: every key redacted by the rule of f2e5d2c is still redacted', () => {
+  // The key rule of f2e5d2c, kept here as the reference: a key that ends with one of these names, any case.
+  const OLD =
+    /(?:token|secret|password|passwd|passphrase|pass|pwd|api[_-]?key|access[_-]?key|account[_-]?key|private[_-]?key|authorization|auth|bearer|cookie|session(?:[_-]?id)?|jwt|assertion|signature|sig|sas|credentials?)$/i;
+  // Ordinary words that end with the letters of a short credential name: the only keys allowed to differ.
+  const ORDINARY = ['compass', 'bypass', 'trespass', 'surpass', 'overpass', 'underpass', 'encompass', 'kansas', 'arkansas', 'possession', 'obsession'];
+  const PREFIXES = [
+    '', 'db', 'DB', 'pg', 'PG', 'user', 'root', 'admin', 'my', 'smtp', 'ftp', 'ssh', 'mail', 'ldap', 'sudo', 'api', 'app',
+    'auth', 'x', 'new', 'old', 'http', 'proxy', 'git', 'aws', 'gcp', 'sa', 'svc', 'client', 'bot', 'master', 'redis',
+    'mongo', 'mysql', 'es', 'mq', 'k8s', 'jwt', 'login', 'web', 'com', 'by', 'tres', 'kan', 'arkan', 'pos', 'ob', 'Web',
+  ];
+  const NAMES = [
+    'pass', 'PASS', 'Pass', 'pwd', 'PWD', 'Pwd', 'pin', 'otp', 'sid', 'sig', 'SIG', 'sas', 'SAS', 'auth', 'AUTH', 'Auth',
+    'jwt', 'JWT', 'dsn', 'psk', 'session', 'SESSION', 'Session', 'sessionid', 'session_id', 'token', 'secret', 'password',
+    'passwd', 'passphrase', 'key', 'apikey', 'api_key', 'privatekey', 'cookie', 'credential', 'credentials', 'signature',
+    'assertion', 'bearer', 'BEARER', 'authorization', 'mfa', 'totp',
+  ];
+  const JOINERS = ['', '_', '-', '.'];
+
+  it('on generated keys (prefixes, names, joiners), in text and in a value', () => {
+    const leaks: string[] = [];
+    let checked = 0;
+    for (const p of PREFIXES) {
+      for (const n of NAMES) {
+        for (const j of p ? JOINERS : ['']) {
+          const k = p + j + n;
+          if (!OLD.test(k) || ORDINARY.some(w => k.toLowerCase().endsWith(w))) continue;
+          checked++;
+          if (redactText(`${k}=${S}`).includes(S)) leaks.push(`text ${k}`);
+          if ((redactValue({ [k]: S }) as Record<string, string>)[k] !== '<redacted>') leaks.push(`value ${k}`);
+        }
+      }
+    }
+    expect(checked).toBeGreaterThan(5000);
+    expect(leaks).toEqual([]);
+  });
+
+  it.each(['dbpass', 'DBPASS', 'dbpwd', 'userpass', 'pgpass', 'rootpass', 'smtppass', 'proxyauth', 'userauth', 'usersession', 'websession', 'apisig', 'userpwd', 'MYSQLPWD', 'adminpass', 'mailbearer', 'xjwt', 'blobsas'])(
+    '%s, glued, is a credential key',
+    k => {
+      expect(redactText(`${k}=${S}`)).toBe(`${k}=<redacted>`);
+      expect(redactValue({ [k]: S })).toEqual({ [k]: '<redacted>' });
+    },
+  );
+
+  it.each(ORDINARY)('%s, an ordinary word, is not', w => {
+    expect(redactText(`${w}: north`)).toBe(`${w}: north`);
+    expect(redactValue({ [w]: 'north' })).toEqual({ [w]: 'north' });
+  });
+});
+
+describe('credential pairs, round 2: the rest of the class', () => {
+  const NEVER = /Zq7xW|Kk9v/;
+  // Every look-alike separator of credentialPairs.ts (SEP_CHARS), ranges expanded.
+  const LOOK_ALIKE_SEPARATORS = [
+    '\uFF1A', '\uFF1D', '\uFE13', '\uFE55', '\uFE66', '\uFE30', '\u2236', '\uA789', '\uA78A', '\u02D0', '\u02D1',
+    '\u02F8', '\u207C', '\u208C', '\u0589', '\u05C3', '\u0703', '\u0704', '\u0705', '\u0706', '\u0707', '\u0708',
+    '\u0709', '\u0903', '\u0A83', '\u1365', '\u1366', '\u1804', '\u16EC', '\u205A', '\u205D', '\u2254', '\u2255',
+    '\u2261', '\u2982', '\u2A74', '\u2A75', '\u2A76', '\u2AF6', '\uA4FD', '\uA6F4', '\u30A0', '\u2E40', '\u1400',
+    '\u{10781}', '\u{1DA8A}', '\u{1F7F0}',
+  ];
+
+  it.each([
+    // A credential word followed by a number, a plural or a word that does not change what it holds.
+    ...['password1', 'password2', 'passwords', 'tokens', 'secrets', 'password_confirmation', 'passwordConfirm', 'secret_value',
+      'tokenValue', 'token_value', 'password_hash', 'secret_id', 'token2', 'private_key_pem', 'client_secret_post',
+      'backup_codes', 'password_digest', 'pin_value', 'otp_key', 'pass_id', 'sid_value', 'pin_code', 'pin_1', 'sid_2'].map(k => `${k}=${S}`),
+    // Other spellings, other languages, keys of several words, look-alike and invisible characters.
+    ...['pw', 'PW', 'pswd', 'psw', 'rootpw', 'passkey', 'hostkey', 'ssh_key', 'deploy_key', 'license_key', 'kms_key', 'sa_key',
+      'x-functions-key', 'csrf', 'xsrf', 'nonce', 'hmac', 'salt', 'creds', 'cred', 'auth_header', 'recovery_code', 'pass word',
+      'api key', 'secret key', 'the db password', 'passwort', 'Kennwort', 'mot_de_passe', 'contraseña', 'senha', 'пароль',
+      '密码', 'パスワード', 'раssword', 'passwοrd', 'pass\u00ADword', 'pass\u200Bword', 'pass\u2060word',
+      'ＰＡＳＳＷＯＲＤ', 'ｐｉｎ'].map(k => `${k}=${S}`),
+    // Escaped quotes (JSON inside a JSON string), once and twice.
+    `{\\"password\\":\\"${S}\\"}`, `{\\"password\\": \\"${S} Kk9v\\"}`, `\\"token\\":\\"${S}\\"`, `{\\\\\\"password\\\\\\":\\\\\\"${S}\\\\\\"}`,
+    // Bracketed keys (form bodies).
+    `user[password]=${S}`, `user%5Bpassword%5D=${S}`, `a%5Bpin%5D=${S}`, `x%5bsid%5d=${S}`, `[password]=${S}`, `(password)=${S}`, `a[b][token]=${S}`,
+    // Value forms.
+    `password="${S}\\" Kk9v"`, `password='${S}\\' Kk9v'`, `password=b"${S}"`, `password=u'${S}'`, `password = r"${S}"`,
+    `password = String("${S} Kk9v")`, `password: Some("${S}")`, `password=\`${S} Kk9v\``, `password=“${S} Kk9v”`,
+    `password=«${S} Kk9v»`, `password=‘${S} Kk9v’`, `password=„${S} Kk9v“`, `password=,${S}`,
+    `password=;${S}`, `password=&${S}`, `password=abc,Kk9v`, `password=abc;Kk9v`, `password=abc&Kk9v`, `password=abc"Kk9v`,
+    `password=abc'Kk9v`, `password=""${S}`, `password: >\n  ${S}`, `password: |\n  ${S}`, `password: >-\n  ${S}`,
+    `password: !secret ${S}`, `password: - ${S}`, `token: Bearer ${S}`, `password=(${S})`, `password={${S}}`,
+    // Separators: command-line flags, prose, encoded and look-alike forms, invisible characters, markup, calls.
+    `--password ${S}`, `--api-key ${S}`, `-password ${S}`, `password ${S}`, `PASSWORD ${S}`, `password\t${S}`, `password|${S}`,
+    `password,${S}`, `password - ${S}`, `password -> ${S}`, `password → ${S}`, `password is ${S}`, `password was ${S}`,
+    `password — ${S}`, `password%3D${S}`, `password%3A${S}`, `password%3d${S}`, `password&#61;${S}`, `password&#x3D;${S}`,
+    `password&equals;${S}`, `password&colon;${S}`, `password\u200B=${S}`, `password\u2060=\u2060${S}`, `password : = ${S}`,
+    `password::${S}`, `password===${S}`, `<password>${S}</password>`, `<db-password type="x">${S}</db-password>`,
+    `<add key="password" value="${S}"/>`, `{"name":"DB_PASSWORD","value":"${S}"}`, `- name: DB_PASSWORD\n  value: ${S}`,
+    `setPassword("${S}")`, `password("${S} Kk9v")`, `withToken('${S}')`,
+    // Authentication schemes.
+    `bearer "${S} Kk9v"`, `Bearer '${S}'`, `ApiKey ${S}`, `OAuth ${S}`, `SharedKey acct:${S}`, `Hawk id="${S}", mac="Kk9v"`,
+    `DPoP ${S}`, `SSWS ${S}`, `Hawk "${S} Kk9v"`, `DPoP '${S} Kk9v'`, `GNAP "${S}\\" Kk9v"`,
+  ])('%j hides the value', text => {
+    expect(redactText(text)).not.toMatch(NEVER);
+  });
+
+  it.each([
+    ['Basic acct:zqxwvk sent', 'Basic <redacted> sent'],
+    ['Hawk "zqxw kkvv" sent', 'Hawk <redacted> sent'],
+    ["SSWS 'zqxw kkvv' sent", 'SSWS <redacted> sent'],
+  ])('a scheme value in lower-case letters (%j), not shaped like a secret, is still hidden whole', (text, expected) => {
+    expect(redactText(text)).toBe(expected);
+  });
+
+  it.each(LOOK_ALIKE_SEPARATORS)('the look-alike separator %j is a separator, glued or between spaces', sep => {
+    for (const text of [`password${sep}${S}`, `password ${sep} ${S}`, `pin${sep}${S}`]) {
+      expect([text, NEVER.test(redactText(text))]).toEqual([text, false]);
+    }
+  });
+
+  it.each([
+    'password authentication failed for user dev',
+    'invalid password, try again',
+    'the password policy: min 8',
+    'code: 403',
+    'error code=500',
+    'key: value',
+    'primary key: id',
+    'Jira key PROJ-1 created',
+    'sessionCount: 3',
+    'compass: north',
+    'secret_name: demo',
+    'Project demo-a not found',
+  ])('%j stays readable', text => {
+    expect(redactText(text)).toBe(text);
+  });
+
+  it('a bare `key` or `code` is not a credential key (Jira issue key, Google API error code)', () => {
+    const value = { error: { code: 403, message: 'denied', status: 'PERMISSION_DENIED' }, key: 'PROJ-12' };
+    expect(redactValue(value)).toEqual(value);
+  });
+
+  it.each([
+    'password: abc token: xyz',
+    'password=abc token=xyz',
+    'password=abc secret key=xyz',
+    'oauth2: abc fetch token: xyz',
+    '--password abc --token xyz',
+    'password hunter2 token s3cr3txyz',
+  ])('%j: a pair right after a redacted value is still read', text => {
+    expect(redactText(text)).not.toMatch(/abc|xyz|hunter2/);
+  });
+
+  it('a JSON body keeps its other fields after a credential', () => {
+    expect(redactText('{"password":"abc","user":"dev","n":1}')).toBe('{"password":<redacted>,"user":"dev","n":1}');
+    expect(redactText('a=1&token=abc def')).toBe('a=1&token=<redacted> def');
+  });
+
+  it('a prose value is hidden only when it is written like a secret', () => {
+    expect(redactText('password hunter2 rejected')).toBe('password <redacted> rejected');
+    expect(redactText('password rejected')).toBe('password rejected');
+    expect(redactText('--password hunter rejected')).toBe('--password <redacted> rejected');
+  });
 });

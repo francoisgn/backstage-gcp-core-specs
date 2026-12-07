@@ -10,6 +10,7 @@ import {
   readGcpCoreSettings,
 } from './index';
 import { resolverFromLister } from '../projects';
+import { replaceFileMutation } from '../gitops';
 import { createInMemoryTelemetryRecorder } from '../helpers/telemetry';
 import { createSimulatedAuth } from '../auth/adc';
 import { catalogServiceMock } from '@backstage/plugin-catalog-node/testUtils';
@@ -265,6 +266,53 @@ describe('integrations (LOT-003)', () => {
       notifications: { mode: 'backstage-notifications' },
     });
     expect([core.itsm.id, core.gitops.id, core.directory.id, core.notifications.id]).toEqual(['github-issue', 'gitlab', 'http', 'backstage-notifications']);
+  });
+
+  it.each([
+    ['jira-dc', { mode: 'jira-dc', jira: { baseUrl: 'https://jira.example.com', projectKey: 'K', token: 't' } }],
+    ['gitlab-issue', { mode: 'gitlab-issue', gitlab: { baseUrl: 'https://gitlab.example.com', project: 'g/p', token: 't' } }],
+    ['github-issue', { mode: 'github-issue', github: { repository: 'o/r', token: 't' } }],
+  ])('gcpCore.referencePrefixes reaches the %s ITSM hook', async (_mode, itsm) => {
+    const bodies: string[] = [];
+    const fetch = async (_url: string | URL, init?: { body?: unknown }) => {
+      bodies.push(String(init?.body ?? ''));
+      const created = { number: 1, html_url: 'https://forge.example.com/o/r/issues/1', iid: 1, web_url: 'https://forge.example.com/g/p/-/issues/1', id: '1', key: 'K-1' };
+      return new Response(JSON.stringify(created), { status: 201, headers: { 'content-type': 'application/json' } });
+    };
+    const core = createGcpCoreService({
+      config: new ConfigReader({ gcpCore: { shadowMode: false, referencePrefixes: ['OPS'], itsm } }),
+      logger: mockServices.logger.mock(),
+      fetch: fetch as any,
+    });
+    await core.itsm.recordEvent({ ...itsmInput, actorEmail: 'ops-12@example.com' }).catch(() => undefined);
+    expect(bodies.join('')).toContain('ops-\u200B12@example.com');
+    expect(bodies.join('')).not.toContain('ops-12@example.com');
+  });
+
+  it.each(['github', 'gitlab'])('gcpCore.referencePrefixes reaches the %s GitOps provider', async provider => {
+    const bodies: string[] = [];
+    // Every forge call answers with the fields either forge reads; a file or new-branch read answers "not found".
+    const forge = { default_branch: 'main', object: { sha: 's1' }, tree: { sha: 't1' }, sha: 's2', id: 'c1', number: 1, iid: 1, html_url: 'https://forge.example.com/1', web_url: 'https://forge.example.com/1' };
+    const fetch = async (url: string | URL, init?: { method?: string; body?: unknown }) => {
+      bodies.push(String(init?.body ?? ''));
+      const read = (init?.method ?? 'GET') === 'GET' && /\/(?:contents|repository\/files|repository\/branches)\/|\/heads\/new$/.test(String(url));
+      return new Response(read ? '{}' : JSON.stringify(forge), { status: read ? 404 : 201, headers: { 'content-type': 'application/json' } });
+    };
+    const core = createGcpCoreService({
+      config: new ConfigReader({
+        gcpCore: { shadowMode: false, referencePrefixes: ['OPS'], gitops: { provider, baseUrl: 'https://forge.example.com', token: 't' } },
+      }),
+      logger: mockServices.logger.mock(),
+      fetch: fetch as any,
+    });
+    const input = { repository: 'o/iac', branch: 'new', title: 't', description: 'd', actorEmail: 'ops-12@example.com', mutations: [replaceFileMutation('a.txt', 'a')] };
+    await core.gitops.openChangeRequest(input);
+    expect(bodies.join('')).toContain('ops-\u200B12@example.com');
+    expect(bodies.join('')).not.toContain('ops-12@example.com');
+  });
+
+  it('an invalid gcpCore.referencePrefixes entry refuses to start', () => {
+    expect(() => build({ referencePrefixes: ['a b'] })).toThrow(/referencePrefixes/);
   });
 
   it('a real ITSM hook records nothing in shadow mode', async () => {

@@ -1,4 +1,5 @@
 import type { LoggerService } from '@backstage/backend-plugin-api';
+import { referencePrefixes } from '../helpers/trustedFields';
 import { LOCAL_MODES, shadowGitOpsProvider, shadowItsmHook, shadowNotificationProvider } from './shadowProviders';
 import type { Config } from '@backstage/config';
 import { GcpCoreError, PROJECT_ACCESS_LEVELS, ProjectAccessLevel } from '@gcp-backstage/backstage-plugin-gcp-core-common';
@@ -246,6 +247,8 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
     return v === undefined ? undefined : checkUrl(key, v);
   };
 
+  // Tracker keys and autolink prefixes broken inside trusted values of forge text (helpers/trustedFields), checked at start.
+  const references = { referencePrefixes: referencePrefixes(config.getOptionalStringArray('gcpCore.referencePrefixes')) };
   const itsmFor = (mode: string): GcpItsmHook => {
     if (mode === 'log') return createLogItsmHook(logger);
     if (mode === 'simulated') return createSimulatedItsmHook();
@@ -254,6 +257,7 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
       const authType = oneOfKey(`${k}.jira.authType`, ['bearer', 'basic'] as const, mode === 'jira-cloud' ? 'basic' : 'bearer');
       return createJiraItsmHook({
         ...seams,
+        ...references,
         flavor: mode === 'jira-cloud' ? 'cloud' : 'dc',
         baseUrl: requiredUrl(`${k}.jira.baseUrl`),
         projectKey: required(`${k}.jira.projectKey`),
@@ -268,6 +272,7 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
     if (mode === 'gitlab-issue') {
       return createGitlabIssueItsmHook({
         ...seams,
+        ...references,
         baseUrl: requiredUrl(`${k}.gitlab.baseUrl`),
         project: required(`${k}.gitlab.project`),
         token: required(`${k}.gitlab.token`),
@@ -277,6 +282,7 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
     if (mode === 'github-issue') {
       return createGithubIssueItsmHook({
         ...seams,
+        ...references,
         apiBaseUrl: optionalUrl(`${k}.github.apiBaseUrl`),
         repository: required(`${k}.github.repository`),
         token: required(`${k}.github.token`),
@@ -301,6 +307,7 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
     if (provider === 'simulated') return createSimulatedGitOpsProvider({ shadowMode: settings.shadowMode });
     const base = {
       ...seams,
+      ...references,
       token: required('gcpCore.gitops.token'),
       defaultBranch: config.getOptionalString('gcpCore.gitops.defaultBranch'),
       shadowMode: settings.shadowMode,
