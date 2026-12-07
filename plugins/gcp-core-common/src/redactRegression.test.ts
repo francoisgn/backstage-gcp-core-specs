@@ -125,3 +125,30 @@ describe('redactText against its earlier versions (old versus new)', () => {
     expect(redactText(text)).toBe(expected);
   });
 });
+
+/** `count` credential pairs in a compact JSON object (default `JSON.stringify`), the last value holding a space. */
+function manyPairs(count: number, outer: string): string {
+  const names = ['DB_PASSWORD', 'API_TOKEN', 'CLIENT_SECRET', 'SESSION_KEY', 'SIGNING_KEY', 'JWT_SECRET', 'SMTP_PASSWORD',
+    'REDIS_PASSWORD', 'GITHUB_TOKEN', 'SLACK_TOKEN'];
+  const obj: Record<string, string> = {};
+  for (let i = 0; i < count; i++) obj[`${names[i % names.length]}_${i}`] = `v${i}`;
+  obj.ADMIN_PASSPHRASE = `correct horse ${S} staple`;
+  return JSON.stringify({ [outer]: obj });
+}
+
+describe('a value being replaced that holds many pairs', () => {
+  it('past the bound on inner values read again, the rest of the value stays hidden (fails closed)', () => {
+    const texts: string[] = [];
+    for (let count = 0; count <= 20; count++) {
+      for (const outer of ['credentials', 'secrets', 'auth', 'tokens']) {
+        texts.push(manyPairs(count, outer), `secrets: ${manyPairs(count, outer)}`);
+        texts.push(`request failed: body=${manyPairs(count, outer)} status=400`);
+      }
+      const inner = Array.from({ length: count }, (_, i) => `"t${i}_pw":"1"`).join(',');
+      texts.push(`{"auth":{${inner},"password": "${S}"}}`);
+      const form = Array.from({ length: count }, (_, i) => `t${i}_pw=1`).join('&');
+      texts.push(`auth=${form}&password= ${S}`, `auth=${form}&password="${S} x"`, `auth=${form}&token=Bearer ${S}`);
+    }
+    expect(texts.filter(t => shown(redactText, t)).slice(0, 5)).toEqual([]);
+  });
+});

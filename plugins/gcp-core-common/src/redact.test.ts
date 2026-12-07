@@ -556,9 +556,14 @@ describe('credential pairs, round 2: the rest of the class', () => {
   );
 
   it('the bound on inner values read again is per value: a later value gets its own', () => {
-    const many = `password="${'token=a1 '.repeat(9)}"`;
-    const out = redactText(`${many} password="token=Zq7xW next"`);
-    expect([out.match(/token=/g)?.length, out.endsWith(' password="token=<redacted>')]).toEqual([9, true]);
+    const atBound = `password="${'token=a1 '.repeat(8)}"`;
+    expect(redactText(`${atBound} ${atBound} tail`).endsWith(' tail')).toBe(true);
+  });
+
+  it('past the bound on inner values read again, the rest of the line is replaced, the next line is not', () => {
+    const pastBound = `password="${'token=a1 '.repeat(9)}"`;
+    const out = redactText(`${pastBound} tail token=Zq7xW\nnext`);
+    expect([out.includes('tail'), out.includes('Zq7xW'), out.endsWith('\nnext')]).toEqual([false, false, true]);
   });
 
   it.each(['the token is Zq7xW', 'Basic is Zq7xW'])(

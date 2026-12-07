@@ -261,6 +261,12 @@ function schemeValueEnd(text: string, start: number, end: number): number {
 
 /** Inner values read again per replaced value (see strongPairs). */
 const INNER_MAX = 8;
+const LINE_END = /[\r\n]/g;
+/** The index of the first line end at or after `from`, or the end of the text. */
+function lineEnd(text: string, from: number): number {
+  LINE_END.lastIndex = from;
+  return LINE_END.exec(text)?.index ?? text.length;
+}
 /** A part of a value that is only opening punctuation (`{"`, `[{`, `(`): written as it is, it holds nothing. */
 const OPENING_ONLY = /^[\s{[(\\"'`]*$/;
 /** A part of a value, replaced unless it is only opening punctuation. */
@@ -273,8 +279,9 @@ const hidden = (part: string) => (OPENING_ONLY.test(part) ? part : R);
  * is found there. The replaced part then runs to the end of the inner value, and only the inner keys and their
  * separators are written as they are (`{"auth": {"password": <redacted>}}`): nothing of a value is ever shown that a
  * value read whole would have hidden. The scan only moves forward. An inner value that starts inside the value being
- * replaced is read again from its start, so at most INNER_MAX of them are read per value (the rest of the value is
- * replaced whole, as before this rule): each part of the text is read a bounded number of times, linear time.
+ * replaced is read again from its start, so at most INNER_MAX of them are read per value; past that bound the scan
+ * fails closed: the replaced part runs to the end of the line, and no pair that starts before it is read (an inner
+ * value never goes past the end of its line). Each part of the text is read a bounded number of times, linear time.
  */
 function strongPairs(text: string): string {
   let out = '';
@@ -289,6 +296,8 @@ function strongPairs(text: string): string {
     if (!isCredentialKey(keyBefore(text, keyStart, keyStart + m[1].length))) continue;
     const start = PAIR_HEAD.lastIndex;
     if (start < valueTo && ++reread > INNER_MAX) {
+      // Past the bound, the scan fails closed: the value being replaced runs to the end of its line, pairs unread.
+      valueTo = lineEnd(text, valueTo);
       PAIR_HEAD.lastIndex = valueTo;
       continue;
     }
