@@ -433,13 +433,25 @@ export function redactCredentialPairs(text: string): string {
  */
 const SCHEME = new RegExp(
   '\\b(Bearer|Basic|Token|Negotiate|Digest|NTLM|OAuth|ApiKey|SharedKey(?:Lite)?|Hawk|DPoP|GNAP|PrivateToken|SSWS|' +
-    'SCRAM-SHA-(?:1|256)|AWS4-HMAC-SHA256)\\s+(?![=:])' +
+    'SCRAM-SHA-(?:1|256)|AWS4-HMAC-SHA256)(\\s+)(?![=:])' +
     '(?:"(?:[^"\\\\\\r\\n]|\\\\.)*"?|\'(?:[^\'\\\\\\r\\n]|\\\\.)*\'?|' +
     '[\\w-]+[ \\t]*=[ \\t]*(?:"(?:[^"\\\\\\r\\n]|\\\\.)*"?|[^\\s,]*)(?:[ \\t]*,[ \\t]*[\\w-]+[ \\t]*=[ \\t]*(?:"(?:[^"\\\\\\r\\n]|\\\\.)*"?|[^\\s,]*))*|' +
     '[A-Za-z0-9._~+/=:-]+)',
   'gi',
 );
 
+/**
+ * A credential that itself ends with a scheme word (`Bearer "Bearer` then the credential on the next line) takes the
+ * word after it too, as a pair value does (see schemeValueEnd): the search goes on after it, so it would not be seen.
+ */
 export function redactSchemes(text: string): string {
-  return text.replace(SCHEME, (_all, scheme: string) => `${scheme} ${R}`);
+  let out = '';
+  let last = 0;
+  SCHEME.lastIndex = 0;
+  for (let m = SCHEME.exec(text); m; m = SCHEME.exec(text)) {
+    const end = schemeValueEnd(text, m.index + m[1].length + m[2].length, SCHEME.lastIndex);
+    out += `${text.slice(last, m.index)}${m[1]} ${R}`;
+    last = SCHEME.lastIndex = end;
+  }
+  return out + text.slice(last);
 }

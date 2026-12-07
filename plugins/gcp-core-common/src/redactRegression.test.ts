@@ -197,4 +197,13 @@ describe('a value being replaced that holds many pairs, a secret holding a key, 
   ])('a key right after an encoded separator is read: %j becomes %j', (text, expected) => {
     expect(redactText(text)).toBe(expected);
   });
+
+  it.each([
+    [`Bearer\n"Bearer\n${S}`, 'Bearer <redacted>'],
+    [`x Bearer\n"Bearer\n${S} next`, 'x Bearer <redacted> next'],
+    [`Token x=Bearer\n${S}`, 'Token <redacted>'],
+    [`Basic "Bearer ${S}`, 'Basic <redacted>'],
+  ])('a scheme credential that ends with a scheme word takes the word after it: %j becomes %j', (text, expected) => {
+    expect(redactText(text)).toBe(expected);
+  });
 });
