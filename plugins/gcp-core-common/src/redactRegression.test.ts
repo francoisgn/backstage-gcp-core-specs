@@ -136,7 +136,7 @@ function manyPairs(count: number, outer: string): string {
   return JSON.stringify({ [outer]: obj });
 }
 
-describe('a value being replaced that holds many pairs, or a secret holding a key', () => {
+describe('a value being replaced that holds many pairs, a secret holding a key, elements', () => {
   it('past the bound on inner values read again, the rest of the value stays hidden (fails closed)', () => {
     const texts: string[] = [];
     for (let count = 0; count <= 20; count++) {
@@ -160,5 +160,17 @@ describe('a value being replaced that holds many pairs, or a secret holding a ke
     [`secret="${S}_token: x"`, 'secret=<redacted>'],
   ])('a secret that holds a key and a separator is hidden whole: %j becomes %j', (text, expected) => {
     expect(redactText(text)).toBe(expected);
+  });
+
+  it.each([
+    `<auth>password: <${S}></auth>`,
+    `<session>token=<${S}></session>`,
+    `<secret>password=<b>${S}</b></secret>`,
+    `<token>x; password=<${S}`,
+    `<pass>password="<${S}>"</pass>`,
+    `<password>pin=1 ${S}</password>`,
+    `<secret>token: a b ${S} c</secret>`,
+  ])('a pair inside a credential element keeps its value hidden: %j', text => {
+    expect(redactText(text)).not.toContain(S);
   });
 });

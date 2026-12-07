@@ -348,8 +348,13 @@ function namedPairs(text: string): string {
   return out + text.slice(last);
 }
 
-/** An XML or HTML element named like a credential (`<password>…</password>`): its text is replaced. */
-const ELEMENT = new RegExp(`<(${KC}+)(?:\\s[^<>]*)?>([^<]*)`, 'gu');
+/**
+ * An XML or HTML element named like a credential (`<password>…</password>`): its text is replaced, up to the next `<`
+ * that does not open a replaced value. This rule runs after the pair rules, so that a pair inside the element keeps
+ * its whole value hidden, also one that starts with `<` (`<auth>password: <x></auth>`); a value they replaced does not
+ * end the text (`<password>pin=<redacted> x</password>`).
+ */
+const ELEMENT = new RegExp(`<(${KC}+)(?:\\s[^<>]*)?>((?:[^<]|${R})*)`, 'gu');
 
 function elements(text: string): string {
   return text.replace(ELEMENT, (all, name: string, body: string) =>
@@ -419,7 +424,7 @@ function weakPairs(text: string): string {
 
 /** Every credential pair of the text, with its value replaced (see the rules above). */
 export function redactCredentialPairs(text: string): string {
-  return weakPairs(strongPairs(namedPairs(elements(text))));
+  return elements(weakPairs(strongPairs(namedPairs(text))));
 }
 
 /**
