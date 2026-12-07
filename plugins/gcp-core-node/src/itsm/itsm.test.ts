@@ -40,6 +40,12 @@ describe('ITSM hooks', () => {
     });
   });
 
+  it('log mode shows invisible and bidirectional format characters as spaces (a field reads as what it holds)', async () => {
+    const logger = mockServices.logger.mock();
+    await createLogItsmHook(logger).recordEvent({ ...input, plugin: 'ad\u200Bmin', action: 'a\u202Eb\u2066c', actorEmail: 'a@example.com\uFEFF\u200E\u061C\u2060' });
+    expect((logger.info as jest.Mock).mock.calls[0][1]).toMatchObject({ plugin: 'ad min', action: 'a b c', actor: 'a@example.com    ' });
+  });
+
   it('simulated mode numbers tickets deterministically', async () => {
     const hook = createSimulatedItsmHook();
     expect(await hook.recordEvent(input)).toEqual({
