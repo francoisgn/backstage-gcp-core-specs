@@ -26,6 +26,7 @@ const FAILING_SHAPES: Array<[string, (n: number) => string]> = [
   ['YAML tag without a value', n => `password: !${fill('a', (n - 11) >> 1)}${fill(' ', (n - 11) >> 1)}`],
   ['calls before a quote', n => `password=${fill('a(', n - 10)}"`],
   ['unclosed quotes', n => fill('password="', n)],
+    ['credential values that hold credential pairs', n => fill('password="token=', n)],
   ['named field without a value', n => fill('name="password" ', n)],
   ['element without an end', n => fill('<a b', n)],
   ['prose separators', n => fill('password is ', n)],

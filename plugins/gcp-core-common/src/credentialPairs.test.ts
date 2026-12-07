@@ -34,6 +34,9 @@ describe('credential pair rules on long input, without the cut of redactText (ev
     ['encoded brackets', '%5B'.repeat(N / 3)],
     ['YAML tags', 'password: !'.repeat(N / 11)],
     ['YAML list marks', 'password: - '.repeat(N / 12)],
+    ['credential values that hold credential pairs', '{"password": '.repeat(N / 13)],
+    ['quoted credential values that hold credential pairs', 'password="token='.repeat(N / 16)],
+    ['escaped credential values that hold credential pairs', 'auth=\\"secret=\\"x '.repeat(N / 18)],
   ])('%s: 500,000 characters', (_name, text) => {
     expect(timed(() => redactSchemes(redactCredentialPairs(text)))).toBeLessThan(2000);
   });
@@ -73,7 +76,11 @@ describe('isCredentialKey', () => {
     expect(isCredentialKey(key)).toBe(true);
   });
 
-  it.each(['key', 'code', 'tokenUrl', 'ticketKey', 'projectKey', 'sessionCount', 'compass', 'spin', 'keyword', 'secret_name', 'client_id', 'design'])(
+  it.each(['bobsession', 'dbbypass', 'my_session'])('a word glued before a short name counts, even when the end reads as an ordinary word (%s)', key => {
+    expect(isCredentialKey(key)).toBe(true);
+  });
+
+  it.each(['key', 'code', 'tokenUrl', 'ticketKey', 'projectKey', 'sessionCount', 'compass', 'my_bypass', 'spin', 'keyword', 'secret_name', 'client_id', 'design'])(
     '%s does not count',
     key => {
       expect(isCredentialKey(key)).toBe(false);

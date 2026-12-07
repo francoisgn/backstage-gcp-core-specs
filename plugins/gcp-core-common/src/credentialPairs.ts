@@ -72,8 +72,11 @@ const SHORT_NAME =
  * `usersession`, `apisig`), as every short name was before this rule: except the ordinary words below.
  */
 const GLUED_NAME = /(?:pass|pwd|pw|pswd|psw|auth|session|sig|sas|jwt|bearer)$/;
-/** Ordinary words that end with the letters of a glued name: never credentials by themselves. */
-const ORDINARY_WORD = /(?:compass|bypass|trespass|surpass|overpass|underpass|encompass|kansas|arkansas|possession|obsession)$/;
+/**
+ * Ordinary words that end with the letters of a glued name: never credentials as a whole word of the key (`compass`,
+ * `my_bypass`), but a word glued in front still makes a credential (`bobsession` is `bob` + `session`).
+ */
+const ORDINARY_WORD = /^(?:compass|bypass|trespass|surpass|overpass|underpass|encompass|kansas|arkansas|possession|obsession)$/;
 /**
  * Words that may follow a credential name without changing what the key holds (`password_confirmation`,
  * `secret_value`, `tokenValue`, `password_hash`, `secret_id`, `private_key_pem`, `client_secret_post`, `pin_code`,
@@ -176,8 +179,13 @@ function codePointBefore(text: string, i: number): string {
 
 /** Characters that end a value right after its closing quote (JSON, form and argument lists). */
 const AFTER_QUOTE_END = /[\s,;&)}\]>]/u;
-/** Authentication scheme words: a value made of one of them is followed by the credential itself. */
-const SCHEME_WORD = /^(?:bearer|basic|token|negotiate|digest|ntlm|oauth|apikey|sharedkey|hawk|dpop|ssws)$/i;
+/**
+ * Authentication scheme words (those of redactSchemes): a value that is one of them, or ends with one after a
+ * character other than a letter, digit or `_` (`x.token`, `{"Bearer`, `(Basic`, where redactSchemes would have seen
+ * it), is followed by the credential itself.
+ */
+const SCHEME_WORD =
+  /(?:^|[^A-Za-z0-9_])(?:bearer|basic|token|negotiate|digest|ntlm|oauth|apikey|sharedkey(?:lite)?|hawk|dpop|gnap|privatetoken|ssws|scram-sha-(?:1|256)|aws4-hmac-sha256)$/i;
 
 /**
  * End of the quoted part opened at `open` (a quote preceded by `level` backslashes, `\"` inside a JSON string): the
@@ -229,27 +237,78 @@ function valueEnd(text: string, start: number): number {
       afterQuote = false;
     }
   }
-  if (i > wordStart && SCHEME_WORD.test(text.slice(wordStart, i))) {
-    const next = /[ \t]+\S+/y;
-    next.lastIndex = i;
-    if (next.test(text)) i = next.lastIndex;
-  }
+  i = schemeValueEnd(text, wordStart, i);
   return i === wordStart ? start : i;
 }
 
-/** Every `key=value` / `key: value` pair whose key names a credential, with its value replaced. */
+/**
+ * End of a value that is the word `text[start, end)`: past the next word too when the value ends with a scheme word,
+ * and so on while the word taken ends with one (`Basic x.Bearer abc`). Each word is read once (linear time).
+ */
+function schemeValueEnd(text: string, start: number, end: number): number {
+  const next = /[ \t]+(\S+)/y;
+  let from = start;
+  let to = end;
+  while (to > from && SCHEME_WORD.test(text.slice(from, to))) {
+    next.lastIndex = to;
+    const word = next.exec(text);
+    if (!word) break;
+    from = next.lastIndex - word[1].length;
+    to = next.lastIndex;
+  }
+  return to;
+}
+
+/** Inner values read again per replaced value (see strongPairs). */
+const INNER_MAX = 8;
+/** A part of a value that is only opening punctuation (`{"`, `[{`, `(`): written as it is, it holds nothing. */
+const OPENING_ONLY = /^[\s{[(\\"'`]*$/;
+/** A part of a value, replaced unless it is only opening punctuation. */
+const hidden = (part: string) => (OPENING_ONLY.test(part) ? part : R);
+
+/**
+ * Every `key=value` / `key: value` pair whose key names a credential, with its value replaced. The scan goes on inside
+ * a value, so a value that holds another credential pair never hides that pair's key from it: in
+ * `{"auth": {"password": "x"}}` the value of `auth` reads `{"password":`, and the inner pair, whose value goes past it,
+ * is found there. The replaced part then runs to the end of the inner value, and only the inner keys and their
+ * separators are written as they are (`{"auth": {"password": <redacted>}}`): nothing of a value is ever shown that a
+ * value read whole would have hidden. The scan only moves forward. An inner value that starts inside the value being
+ * replaced is read again from its start, so at most INNER_MAX of them are read per value (the rest of the value is
+ * replaced whole, as before this rule): each part of the text is read a bounded number of times, linear time.
+ */
 function strongPairs(text: string): string {
   let out = '';
   let last = 0;
+  // End of the value being replaced (from `last`), or `last` when there is none; inner values read again in it.
+  let valueTo = 0;
+  let reread = 0;
   PAIR_HEAD.lastIndex = 0;
   for (let m = PAIR_HEAD.exec(text); m; m = PAIR_HEAD.exec(text)) {
     const keyStart = m.index + m[0].length - m[1].length - m[2].length;
     // The scan goes on right after the separator: a later key is still seen.
     if (!isCredentialKey(keyBefore(text, keyStart, keyStart + m[1].length))) continue;
-    const end = valueEnd(text, PAIR_HEAD.lastIndex);
-    if (end === PAIR_HEAD.lastIndex) continue;
-    out += text.slice(last, PAIR_HEAD.lastIndex) + R;
-    last = PAIR_HEAD.lastIndex = end;
+    const start = PAIR_HEAD.lastIndex;
+    if (start < valueTo && ++reread > INNER_MAX) {
+      PAIR_HEAD.lastIndex = valueTo;
+      continue;
+    }
+    const end = valueEnd(text, start);
+    if (end === start) continue;
+    if (keyStart < valueTo) {
+      // A credential pair inside the value being replaced: its key and separator are written, the rest is replaced.
+      out += hidden(text.slice(last, keyStart)) + text.slice(keyStart, start);
+      valueTo = Math.max(valueTo, end);
+    } else {
+      if (valueTo > last) out += hidden(text.slice(last, valueTo));
+      out += text.slice(valueTo > last ? valueTo : last, start);
+      valueTo = end;
+      reread = 0;
+    }
+    last = start;
+  }
+  if (valueTo > last) {
+    out += hidden(text.slice(last, valueTo));
+    last = valueTo;
   }
   return out + text.slice(last);
 }
@@ -321,7 +380,8 @@ function secretShaped(word: string): boolean {
 /**
  * A credential key followed by its value without `=` or `:`: a command-line flag (`--password x`, `--api-key x`:
  * the next word whatever it is), or prose (`password Zq7xW`, `password is Zq7xW`, `password -> Zq7xW`: the next word
- * when it is written like a secret, see secretShaped, so `password authentication failed` stays readable). Out of
+ * when it is written like a secret, see secretShaped, so `password authentication failed` stays readable). A value
+ * that ends with an authentication scheme word takes the word after it too (`--token Bearer Zq7xW`). Out of
  * reach: a secret made of lower-case letters only in prose (`password letmein`), single-letter flags (`-p` is a port
  * for psql and ssh, a password for mysql).
  */
@@ -334,9 +394,11 @@ function weakPairs(text: string): string {
     WEAK_SEP.lastIndex = KEY_RUN.lastIndex;
     if (!WEAK_SEP.test(text)) continue;
     const start = WEAK_SEP.lastIndex;
-    const end = wordEnd(text, start);
+    const wordTo = wordEnd(text, start);
     const flag = /^--?[^\s-]/.test(m[0]) && /^\s+$/.test(text.slice(KEY_RUN.lastIndex, start));
-    if (end === start || !(flag || secretShaped(text.slice(start, end)))) continue;
+    if (wordTo === start || !(flag || secretShaped(text.slice(start, wordTo)))) continue;
+    // A value that ends with a scheme word takes the credential after it (`--token Bearer abc`).
+    const end = schemeValueEnd(text, start, wordTo);
     out += text.slice(last, start) + R;
     last = KEY_RUN.lastIndex = end;
   }

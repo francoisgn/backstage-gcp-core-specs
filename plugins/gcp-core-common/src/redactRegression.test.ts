@@ -1,0 +1,127 @@
+import { redactText } from './index';
+import { redactText as redactAtB65 } from './redactAtb65d244.testUtils';
+import { redactText as redactAtF2e } from './redactAtf2e5d2c.testUtils';
+
+/**
+ * Old versus new: no value that redactText hid at an earlier commit of this branch (f2e5d2c, b65d244) is shown now.
+ * The texts are generated: credential values that hold another pair (nested JSON with or without a space after the
+ * separator, Python and Go prints, YAML), flags whose value is an authentication scheme word, and random sequences of
+ * keys, separators and value shapes (seeded, so a failure is reproducible).
+ */
+const S = 'Zq7xW';
+const shown = (redact: (t: string) => string, text: string) => redact(text).includes(S);
+const hiddenBefore = (text: string) => !shown(redactAtF2e, text) || !shown(redactAtB65, text);
+const regressions = (texts: string[]) => texts.filter(t => shown(redactText, t) && hiddenBefore(t));
+
+const OUTER = ['auth', 'credentials', 'credential', 'session', 'secrets', 'secret', 'cookies', 'cookie', 'token', 'tokens',
+  'basic', 'oauth', 'password', 'creds', 'apiKey', 'authorization', 'sig', 'signature', 'user', 'config'];
+const INNER = ['password', 'token', 'secret', 'api_key', 'client_secret', 'sid', 'pin', 'value', 'data', 'id', 'name', 'user'];
+const NESTED: Array<(a: string, i: string) => string> = [
+  (a, i) => `{"${a}": {"${i}": "${S}"}}`,
+  (a, i) => `{"${a}":{"${i}": "${S}"}}`,
+  (a, i) => `{"${a}":{"${i}":"${S}"}}`,
+  (a, i) => `{'${a}': {'${i}': '${S}'}}`,
+  (a, i) => `${a}: {${i}: ${S}}`,
+  (a, i) => `${a}: { ${i}: "${S}" }`,
+  (a, i) => `${a}={${i}=${S}}`,
+  (a, i) => `${a}: map[${i}:${S}]`,
+  (a, i) => `${a}=[${i}: "${S}"]`,
+  (a, i) => `"${a}": [{"${i}": "${S}"}]`,
+  (a, i) => `${a}: ${i}=${S}`,
+  (a, i) => `${a}: ${i}: ${S}`,
+  (a, i) => `${a}: user=bob ${i}=${S}`,
+  (a, i) => `"${a}": {\n  "${i}": "${S}"\n}`,
+  (a, i) => `${a}:\n  ${i}: ${S}`,
+  (a, i) => `${a}={"${i}": "${S}"}`,
+  (a, i) => `${a}: {"user": "bob", "${i}": "${S}"}`,
+  (a, i) => `${a}(${i}="${S}")`,
+  (a, i) => `${a}: <${i}>${S}</${i}>`,
+  (a, i) => `${a}=\n${i}: ${S}`,
+  (a, i) => `${a}:\n${i}=${S} next`,
+  (a, i) => `${a}="${i}=${S} next"`,
+  (a, i) => `${a}: {"${i}": {"${i}": "${S}"}}`,
+];
+const FLAGS = ['--api_key', '--pass', '--secret', '--token', '--password', '-password', '--auth', '--session'];
+const SCHEMES = ['Bearer', 'Basic', 'Token', 'Digest', 'NTLM', 'Negotiate', 'OAuth', 'bearer'];
+const FLAGGED: Array<(f: string, s: string) => string> = [
+  (f, s) => `${f} ${s} ${S}`,
+  (f, s) => `${f} ${s} ${S} next`,
+  (f, s) => `run ${f}  ${s} ${S}`,
+  (f, s) => `${f}\t${s}\t${S}`,
+  (f, s) => `${f} "${s}" ${S}`,
+];
+
+/** Random texts: up to three `<prefix><key><separator>` pieces with short values between them, then the secret. */
+function randomTexts(count: number): string[] {
+  // mulberry32, seeded: the same texts on every run.
+  let seed = 41;
+  const rnd = (k: number) => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return Math.floor((((t ^ (t >>> 14)) >>> 0) / 4294967296) * k);
+  };
+  const pick = <T,>(a: readonly T[]) => a[rnd(a.length)];
+  const keys = ['password', 'token', 'secret', 'api_key', 'auth', 'session', 'pin', 'sid', 'user', 'name', 'id', 'Bearer',
+    'Basic', 'cookie', 'authorization', 'x', 'data', 'credentials', 'pass', 'key', 'value'];
+  const seps = ['=', ': ', ':', ' = ', '=>', ' ', ', ', '":"', '": "', "': '", '\\":\\"', '=\n', '(', ' is ', '|'];
+  const pre = ['', '{', '{"', '"', '[', '(', "'", '{ ', '- ', '&', '?', ' ', '\n', '<', '--', 'x.', '$', '["', "['", ', "',
+    '; ', '\t', '{\\"'];
+  const mid = ['', ' ', '"', "'", '{', '{"', '[', '["', '(', 'b"', '\\"', '{ "', '[ ', 'Bearer ', 'Basic ', '!x ', '- ', '<',
+    '`', '“'];
+  const post = ['', '"', "'", '}', '"}', ']', '")', ' ', '\n', ',', '"; ', '&x=1', '\\"}', '" }', ' }', '>', '`', '”',
+    ' x', '","'];
+  const texts: string[] = [];
+  for (let n = 0; n < count; n++) {
+    const pieces = 1 + rnd(3);
+    let t = '';
+    for (let j = 0; j < pieces; j++) {
+      t += pick(pre) + pick(keys) + pick(seps);
+      if (j < pieces - 1) t += pick(mid) + pick(['a', 'bob', 'x1', '', '1']) + pick(post);
+    }
+    texts.push(t + pick(mid) + S + pick(post));
+  }
+  return texts;
+}
+
+describe('redactText against its earlier versions (old versus new)', () => {
+  it('a credential value that holds another pair does not hide the inner key from the scan', () => {
+    const texts = NESTED.flatMap(shape => OUTER.flatMap(a => INNER.map(i => shape(a, i))));
+    expect(texts.length).toBeGreaterThan(5_000);
+    expect(regressions(texts).slice(0, 10)).toEqual([]);
+  });
+
+  it('a flag whose value is an authentication scheme word takes the credential after it', () => {
+    const texts = FLAGGED.flatMap(shape => FLAGS.flatMap(f => SCHEMES.map(s => shape(f, s))));
+    expect(regressions(texts).slice(0, 10)).toEqual([]);
+  });
+
+  it('random sequences of keys, separators and values', () => {
+    const texts = randomTexts(60_000);
+    expect(regressions(texts).slice(0, 10)).toEqual([]);
+  });
+
+  it.each([
+    [`{"auth": {"password": "${S}"}}`, '{"auth": {"password": <redacted>}}'],
+    [`{"credentials": {"client_secret": "${S}"}}`, '{"credentials": {"client_secret": <redacted>}}'],
+    [`"session": {"token": "${S}"}`, '"session": {"token": <redacted>}'],
+    [`"auth": [{"token": "${S}"}]`, '"auth": [{"token": <redacted>}]'],
+    [`{'auth': {'password': '${S}'}}`, "{'auth': {'password': <redacted>}}"],
+    [`secrets:\n  token: ${S}`, 'secrets:\n  token: <redacted>'],
+    [`secrets: token: ${S}`, 'secrets: token: <redacted>'],
+    [`auth: user=bob password=${S}`, 'auth: <redacted> password=<redacted>'],
+    [`password="token=${S} next"`, 'password="token=<redacted>'],
+    ['password=abc,token=def', 'password=<redacted>token=<redacted>'],
+    [`--api_key Bearer ${S} next`, '--api_key <redacted> next'],
+    [`--secret Basic ${S}`, '--secret <redacted>'],
+  ])('%j becomes %j', (text, expected) => {
+    expect(redactText(text)).toBe(expected);
+  });
+
+  it.each([
+    ['token={Zq7xW}', 'token=<redacted>'],
+    ['auth: {"user": "bob"}', 'auth: <redacted> "bob"}'],
+  ])('a value without an inner credential key is hidden as before: %j', (text, expected) => {
+    expect(redactText(text)).toBe(expected);
+  });
+});
