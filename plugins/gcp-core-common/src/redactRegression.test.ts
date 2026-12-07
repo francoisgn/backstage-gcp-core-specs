@@ -85,7 +85,7 @@ function randomTexts(count: number): string[] {
 }
 
 describe('redactText against its earlier versions (old versus new)', () => {
-  it('a credential value that holds another pair does not hide the inner key from the scan', () => {
+  it('a credential value that holds another pair does not hide the inner pair from the scan', () => {
     const texts = NESTED.flatMap(shape => OUTER.flatMap(a => INNER.map(i => shape(a, i))));
     expect(texts.length).toBeGreaterThan(5_000);
     expect(regressions(texts).slice(0, 10)).toEqual([]);
@@ -102,16 +102,16 @@ describe('redactText against its earlier versions (old versus new)', () => {
   });
 
   it.each([
-    [`{"auth": {"password": "${S}"}}`, '{"auth": {"password": <redacted>}}'],
-    [`{"credentials": {"client_secret": "${S}"}}`, '{"credentials": {"client_secret": <redacted>}}'],
-    [`"session": {"token": "${S}"}`, '"session": {"token": <redacted>}'],
-    [`"auth": [{"token": "${S}"}]`, '"auth": [{"token": <redacted>}]'],
-    [`{'auth': {'password': '${S}'}}`, "{'auth': {'password': <redacted>}}"],
-    [`secrets:\n  token: ${S}`, 'secrets:\n  token: <redacted>'],
-    [`secrets: token: ${S}`, 'secrets: token: <redacted>'],
+    [`{"auth": {"password": "${S}"}}`, '{"auth": <redacted>}}'],
+    [`{"credentials": {"client_secret": "${S}"}}`, '{"credentials": <redacted>}}'],
+    [`"session": {"token": "${S}"}`, '"session": <redacted>}'],
+    [`"auth": [{"token": "${S}"}]`, '"auth": <redacted>}]'],
+    [`{'auth': {'password': '${S}'}}`, "{'auth': <redacted>}}"],
+    [`secrets:\n  token: ${S}`, 'secrets:\n  <redacted>'],
+    [`secrets: token: ${S}`, 'secrets: <redacted>'],
     [`auth: user=bob password=${S}`, 'auth: <redacted> password=<redacted>'],
-    [`password="token=${S} next"`, 'password="token=<redacted>'],
-    ['password=abc,token=def', 'password=<redacted>token=<redacted>'],
+    [`password="token=${S} next"`, 'password=<redacted>'],
+    ['password=abc,token=def', 'password=<redacted>'],
     [`--api_key Bearer ${S} next`, '--api_key <redacted> next'],
     [`--secret Basic ${S}`, '--secret <redacted>'],
   ])('%j becomes %j', (text, expected) => {
@@ -136,7 +136,7 @@ function manyPairs(count: number, outer: string): string {
   return JSON.stringify({ [outer]: obj });
 }
 
-describe('a value being replaced that holds many pairs', () => {
+describe('a value being replaced that holds many pairs, or a secret holding a key', () => {
   it('past the bound on inner values read again, the rest of the value stays hidden (fails closed)', () => {
     const texts: string[] = [];
     for (let count = 0; count <= 20; count++) {
@@ -150,5 +150,15 @@ describe('a value being replaced that holds many pairs', () => {
       texts.push(`auth=${form}&password= ${S}`, `auth=${form}&password="${S} x"`, `auth=${form}&token=Bearer ${S}`);
     }
     expect(texts.filter(t => shown(redactText, t)).slice(0, 5)).toEqual([]);
+  });
+
+  it.each([
+    [`password=${S}pass:abc`, 'password=<redacted>'],
+    [`password: My${S}Secret=1`, 'password: <redacted>'],
+    [`token=${S}Pw:rest`, 'token=<redacted>'],
+    [`password=${S}.sig=abc`, 'password=<redacted>'],
+    [`secret="${S}_token: x"`, 'secret=<redacted>'],
+  ])('a secret that holds a key and a separator is hidden whole: %j becomes %j', (text, expected) => {
+    expect(redactText(text)).toBe(expected);
   });
 });

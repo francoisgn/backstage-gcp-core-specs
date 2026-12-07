@@ -276,17 +276,18 @@ const hidden = (part: string) => (OPENING_ONLY.test(part) ? part : R);
  * Every `key=value` / `key: value` pair whose key names a credential, with its value replaced. The scan goes on inside
  * a value, so a value that holds another credential pair never hides that pair's key from it: in
  * `{"auth": {"password": "x"}}` the value of `auth` reads `{"password":`, and the inner pair, whose value goes past it,
- * is found there. The replaced part then runs to the end of the inner value, and only the inner keys and their
- * separators are written as they are (`{"auth": {"password": <redacted>}}`): nothing of a value is ever shown that a
- * value read whole would have hidden. The scan only moves forward. An inner value that starts inside the value being
- * replaced is read again from its start, so at most INNER_MAX of them are read per value; past that bound the scan
- * fails closed: the replaced part runs to the end of the line, and no pair that starts before it is read (an inner
- * value never goes past the end of its line). Each part of the text is read a bounded number of times, linear time.
+ * is found there. The replaced part then runs to the end of the inner value, and is replaced whole, inner keys
+ * included (`{"auth": <redacted>}}`): a key read inside a value may be part of the secret (`password=Zq7xWpass:abc`),
+ * so nothing of a value is ever shown that a value read whole would have hidden. The scan only moves forward. An
+ * inner value that starts inside the value being replaced is read again from its start, so at most INNER_MAX of them
+ * are read per value; past that bound the scan fails closed: the replaced part runs to the end of the line, and no
+ * pair that starts before it is read (an inner value never goes past the end of its line). Each part of the text is
+ * read a bounded number of times, linear time.
  */
 function strongPairs(text: string): string {
   let out = '';
+  // The text before `last` is written; the value being replaced is `[last, valueTo)`, empty when valueTo <= last.
   let last = 0;
-  // End of the value being replaced (from `last`), or `last` when there is none; inner values read again in it.
   let valueTo = 0;
   let reread = 0;
   PAIR_HEAD.lastIndex = 0;
@@ -295,25 +296,27 @@ function strongPairs(text: string): string {
     // The scan goes on right after the separator: a later key is still seen.
     if (!isCredentialKey(keyBefore(text, keyStart, keyStart + m[1].length))) continue;
     const start = PAIR_HEAD.lastIndex;
-    if (start < valueTo && ++reread > INNER_MAX) {
-      // Past the bound, the scan fails closed: the value being replaced runs to the end of its line, pairs unread.
-      valueTo = lineEnd(text, valueTo);
-      PAIR_HEAD.lastIndex = valueTo;
+    if (keyStart < valueTo) {
+      // A credential pair inside the value being replaced: the replaced part runs to the end of its value too.
+      if (start < valueTo && ++reread > INNER_MAX) {
+        // Past the bound, the scan fails closed: the value being replaced runs to the end of its line, pairs unread.
+        valueTo = lineEnd(text, valueTo);
+        PAIR_HEAD.lastIndex = valueTo;
+      } else {
+        valueTo = Math.max(valueTo, valueEnd(text, start));
+      }
       continue;
     }
     const end = valueEnd(text, start);
     if (end === start) continue;
-    if (keyStart < valueTo) {
-      // A credential pair inside the value being replaced: its key and separator are written, the rest is replaced.
-      out += hidden(text.slice(last, keyStart)) + text.slice(keyStart, start);
-      valueTo = Math.max(valueTo, end);
-    } else {
-      if (valueTo > last) out += hidden(text.slice(last, valueTo));
-      out += text.slice(valueTo > last ? valueTo : last, start);
-      valueTo = end;
-      reread = 0;
+    if (valueTo > last) {
+      out += hidden(text.slice(last, valueTo));
+      last = valueTo;
     }
+    out += text.slice(last, start);
     last = start;
+    valueTo = end;
+    reread = 0;
   }
   if (valueTo > last) {
     out += hidden(text.slice(last, valueTo));
