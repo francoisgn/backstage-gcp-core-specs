@@ -16,6 +16,7 @@ describe('inert user text (forge quick actions, mentions, references)', () => {
   it('a line is one line, neutralised and capped', () => {
     const out = inertLine('/merge @org/admins\ncloses #1', 120);
     expect(out).not.toContain('\n');
+    expect(inertLine('a\u2028/merge\u2029b', 50)).not.toContain('\n');
     expectInert(out, 120);
   });
 
@@ -140,15 +141,54 @@ describe('pipeline skips, draft markers, trailers and other references', () => {
     '[actions skip] tidy',
     'tidy\n\n\nskip-checks: true',
     'tidy\n\n\nskip-checks:true',
+    // Unicode forms a case-folding matcher reads as the directive (GitLab: Ruby `/i`).
+    '[\u017Fkip ci] tidy',
+    '[s\u212Aip ci] tidy',
+    '[ci \u017Fkip] tidy',
+    '[\u017F\u212Aip ci] tidy',
+    '[\uFF53kip ci] tidy',
+    '[skip\u3000ci] tidy',
+    '[\u017Fkip actions] tidy',
+    'tidy\n\n\n\u017Fkip-checks: true',
+    'tidy\n\n\ns\u212Aip-checks: true',
   ])('%j cannot skip a pipeline', text => {
-    expect(text).toMatch(SKIP_DIRECTIVE);
-    for (const out of [inertLine(text, 200), inertText(text, 200), inertBlock(text, 300)]) expect(out).not.toMatch(SKIP_DIRECTIVE);
+    expect(text.normalize('NFKC')).toMatch(SKIP_DIRECTIVE);
+    for (const out of [inertLine(text, 200), inertText(text, 200), inertBlock(text, 300)]) {
+      expect(out).not.toMatch(SKIP_DIRECTIVE);
+      expect(out.normalize('NFKC')).not.toMatch(SKIP_DIRECTIVE);
+    }
   });
 
-  it.each(['[Draft] x', 'Draft: x', '(Draft) x', 'draft: x', '  [draft] x', 'fixup! x', 'Fixup! x'])('%j cannot mark a draft', text => {
+  it.each([
+    '[Draft] x',
+    'Draft: x',
+    '(Draft) x',
+    'draft: x',
+    '  [draft] x',
+    'fixup! x',
+    'Fixup! x',
+    'squash! x',
+    '\uFF24raft: x',
+    '\uFB01xup! x',
+    '\u017Fquash! x',
+  ])('%j cannot mark a draft', text => {
     for (const out of [inertLine(text, 200), inertText(text, 200)]) {
-      expect(out).not.toMatch(/^\s*(?:\[draft\]|\(draft\)|draft:|fixup!)/i);
+      for (const form of [out, out.normalize('NFKC')]) expect(form).not.toMatch(/^\s*(?:\[draft\]|\(draft\)|draft:|fixup!|squash!)/iu);
       expectInert(out, 200);
+    }
+  });
+
+  it.each([
+    ['Clo\u017Fes #1', 'long s'],
+    ['\uFB01xes GL-1', 'ligature'],
+    ['\uFF23loses PROJ-1', 'fullwidth letter'],
+    ['\uFF20alice', 'fullwidth commercial at'],
+    ['\uFF03\uFF11', 'fullwidth number sign and digit'],
+    ['\uFF0Fmerge', 'fullwidth solidus at a line start'],
+  ])('%j (%s) is inert for a matcher that folds case or reads compatibility forms', text => {
+    for (const out of [inertLine(text, 200), inertText(text, 200), inertBlock(text, 300)]) {
+      expect(out).not.toContain(text);
+      expectInert(out, 300);
     }
   });
 

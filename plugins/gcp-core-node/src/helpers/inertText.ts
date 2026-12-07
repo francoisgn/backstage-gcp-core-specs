@@ -3,6 +3,13 @@
  * inert: forge markup in it (quick actions, mentions, references with or without a sigil, closing keywords, CI skip
  * directives, draft markers, git trailers, Jira wiki macros and links) is broken with a zero-width space,
  * bidirectional and C1 controls are dropped, a block is fenced, and the length is capped.
+ *
+ * Unicode: forges match some of these forms ignoring case the Unicode way. GitLab's CI skip pattern is a Ruby `/i`
+ * regex (`SKIP_PATTERN` in lib/gitlab/ci/pipeline/chain/skip.rb, read in gitlab-org/gitlab on master on 2026-12-07), and
+ * Ruby folds `ſ` (U+017F) to `s` and the Kelvin sign (U+212A) to `k`, where a JavaScript `/i` regex without the `u`
+ * flag does not. So the text is first brought to Unicode normalisation form NFKC (fullwidth letters and signs,
+ * ligatures, `ſ` and the Kelvin sign become their plain forms), and every case-insensitive rule below also carries the
+ * `u` flag (Unicode case folding): whatever a forge folds or normalises, the rules have seen it first.
  */
 import { ISO_DATE_SOURCE } from './trustedFields';
 
@@ -17,7 +24,7 @@ const TRUNCATED = '\n… (truncated)';
  * could not be fetched when this was written: the list is a deliberate superset, and the keyword itself is broken
  * (a zero-width space after its first letter), so no separator, colon or reference form after it can match.
  */
-const CLOSING = /\b(?:clos(?:e[sd]?|ing)|fix(?:e[sd]|ing)?|resolv(?:e[sd]?|ing)|implement(?:s|ed|ing)?)\b/gi;
+const CLOSING = /\b(?:clos(?:e[sd]?|ing)|fix(?:e[sd]|ing)?|resolv(?:e[sd]?|ing)|implement(?:s|ed|ing)?)\b/giu;
 /** Bidirectional controls (Unicode UAX #9: embeddings, overrides, isolates, marks) and U+FEFF: text reads as it is. */
 const BIDI = /[\u202A-\u202E\u2066-\u2069\u200E\u200F\u061C\uFEFF]/g;
 
@@ -31,24 +38,27 @@ const BIDI = /[\u202A-\u202E\u2066-\u2069\u200E\u200F\u061C\uFEFF]/g;
  * read in the github/docs repository, content/actions/how-tos/manage-workflow-runs/skip-workflow-runs.md). The bracket is broken
  * whatever follows a `skip`, `ci`, `no` or `actions` word, so separator variants (`[skip-ci]`) are covered too.
  */
-const SKIP_BRACKET = /\[(?=\s*(?:skip|ci|no|actions)(?![a-z]))/gi;
+const SKIP_BRACKET = /\[(?=\s*(?:skip|ci|no|actions)(?![a-z]))/giu;
 /**
  * Draft markers of GitLab: `[Draft]`, `Draft:` or `(Draft)` at the start of a merge request title, `draft:` or
  * `fixup!` at the start of a commit message (doc/user/project/merge_requests/drafts.md, read in the gitlab-org/gitlab
- * repository on master on 2026-12-06; published at https://docs.gitlab.com/user/project/merge_requests/drafts/).
- * Broken wherever they stand.
+ * repository on master on 2026-12-06; published at https://docs.gitlab.com/user/project/merge_requests/drafts/), and
+ * `squash!`, which GitLab's commit draft pattern also lists (`DRAFT_REGEX` in app/models/commit.rb). Broken wherever
+ * they stand.
  */
-const DRAFT = /\b(d)(raft\s*[:\])])|\b(f)(ixup!)/gi;
+const DRAFT = /\b(?:draft\s*[:\])]|fixup!|squash!)/giu;
+/** GitHub's `skip-checks` trailer word (any separator, any case). */
+const SKIP_CHECKS = /\b(s)(kip[ _-]?checks)/giu;
 /** A line git reads as a trailer (`Token: value`: letters, digits, `-`, then `:`; git-interpret-trailers). */
 const TRAILER = /^[ \t]*[A-Za-z0-9-]+[ \t]*:/;
 
 /**
- * Drops C0 and C1 control characters (NEL included) other than tab and newline, and DEL; CRLF and the Unicode line
- * and paragraph separators become LF.
+ * Brings the text to NFKC, then drops C0 and C1 control characters (NEL included) other than tab and newline, and
+ * DEL; CRLF and the Unicode line and paragraph separators become LF.
  */
 function stripControls(text: string): string {
   let out = '';
-  for (const ch of text.replace(/\r\n?|[\u2028\u2029]/g, '\n')) {
+  for (const ch of text.normalize('NFKC').replace(/\r\n?|[\u2028\u2029]/g, '\n')) {
     const c = ch.charCodeAt(0);
     if (ch === '\n' || ch === '\t' || (c >= 0x20 && c !== 0x7f && (c < 0x80 || c > 0x9f))) out += ch;
   }
@@ -92,11 +102,11 @@ function neutralisePiece(text: string): string {
     // Sigil references: issue `#`, merge request `!`, epic `&`, snippet `$`, milestone `%`.
     .replace(/([#!&$%])(?=\w)/g, `$1${ZW}`)
     .replace(SKIP_BRACKET, `[${ZW}`)
-    .replace(/\b(s)(kip[ _-]?checks)/gi, `$1${ZW}$2`)
-    .replace(DRAFT, (_m, d1, d2, f1, f2) => (d1 ? `${d1}${ZW}${d2}` : `${f1}${ZW}${f2}`))
+    .replace(SKIP_CHECKS, `$1${ZW}$2`)
+    .replace(DRAFT, m => `${m[0]}${ZW}${m.slice(1)}`)
     .replace(/\[~/g, `[${ZW}~`)
     // Jira wiki macros (`{noformat}`, `{html}`, `{code}`…) and links (`[label|url]`) are not formed.
-    .replace(/\{(?=[a-z])/gi, `{${ZW}`)
+    .replace(/\{(?=[a-z])/giu, `{${ZW}`)
     .replace(/\[(?=[^\]\n]*\|)/g, `[${ZW}`)
     .replace(/\|/g, `${ZW}|`)
     .replace(CLOSING, m => `${m[0]}${ZW}${m.slice(1)}`)
@@ -125,7 +135,7 @@ export function inertText(text: string, max: number, keep: readonly string[] = [
 
 /** One line of user text (titles), inert, at most `max` characters. */
 export function inertLine(text: string, max: number, keep: readonly string[] = []): string {
-  return cap(neutralise(text.replace(/\s*[\r\n]+\s*/g, ' ').trim(), keep), max, '…');
+  return cap(neutralise(text.replace(/\s*[\r\n\u2028\u2029]+\s*/g, ' ').trim(), keep), max, '…');
 }
 
 /** Markdown: user text inside a code fence the text cannot close, inert, at most `max` characters in all. */

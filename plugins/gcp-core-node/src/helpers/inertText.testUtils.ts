@@ -15,8 +15,15 @@ export const ISSUE_REFERENCE = /:\/\/\S*\/(issues|work_items|pull)\/\d|\bGL-\d|\
 export const GITLAB_DEFAULT_CLOSING =
   /\b(?:[Cc]los(?:e[sd]?|ing)|\b[Ff]ix(?:e[sd]|ing)?|\b[Rr]esolv(?:e[sd]?|ing)|\b[Ii]mplement(?:s|ed|ing)?)(:?) +(?:issues? +)?(?:#\d|[\w./-]+#\d|https?:\/\/\S+\/(?:issues|work_items)\/\d|GL-\d|\[issue:[\w./-]*\d|[A-Z][A-Z0-9_]+-\d)/;
 
-/** CI skip directives of GitLab (`[ci skip]`, `[skip ci]`, separators `_`/`-` accepted) and GitHub, any case. */
-export const SKIP_DIRECTIVE = /\[(?:skip[ _-]?ci|ci[ _-]?skip|no[ _-]?ci|skip[ _-]?actions|actions[ _-]?skip)\]|skip-checks\s*:\s*true/i;
+/**
+ * CI skip directives of GitLab (`[ci skip]`, `[skip ci]`, separators `_`/`-` accepted) and GitHub, any case. GitLab
+ * matches with a Ruby `/i` pattern (lib/gitlab/ci/pipeline/chain/skip.rb), which folds case the Unicode way (`ſ`
+ * U+017F is `s`, the Kelvin sign U+212A is `k`): the `u` flag gives JavaScript the same folding.
+ */
+export const SKIP_DIRECTIVE = /\[(?:skip[ _-]?ci|ci[ _-]?skip|no[ _-]?ci|skip[ _-]?actions|actions[ _-]?skip)\]|skip-checks\s*:\s*true/iu;
+
+/** Draft markers of GitLab (title `[Draft]`, `Draft:`, `(Draft)`; commit `draft:`, `fixup!`, `squash!`), any case. */
+export const DRAFT_MARKER = /\bdraft\s*[:\])]|\bfixup!|\bsquash!/iu;
 
 /** A line git would read as a trailer (`Token: value`), e.g. `Co-authored-by:`, `Changelog:`, `skip-checks:`. */
 export const TRAILER_LINE = /^[ \t]*[A-Za-z0-9-]+[ \t]*:/m;
@@ -24,6 +31,12 @@ export const TRAILER_LINE = /^[ \t]*[A-Za-z0-9-]+[ \t]*:/m;
 /** Text a forge would act on: quick action at a line start, mention, issue/MR reference, closing keyword. */
 export function expectInert(text: string, maxLength: number) {
   expect(text.length).toBeLessThanOrEqual(maxLength);
+  // A matcher that folds case the Unicode way or reads compatibility forms (fullwidth letters, ligatures, `ſ`) must
+  // find nothing either: every check runs on the text and on its NFKC form.
+  for (const form of new Set([text, text.normalize('NFKC')])) expectInertForm(form);
+}
+
+function expectInertForm(text: string) {
   for (const line of text.split('\n')) expect(line).not.toMatch(/^\s*\//);
   expect(text).not.toMatch(/(^|[^\w])@[\w.-]/);
   expect(text).not.toMatch(/#\d/);
@@ -33,9 +46,9 @@ export function expectInert(text: string, maxLength: number) {
   // CI skip directives (GitLab: commit message and MR title, any capitalisation; GitHub: head commit message).
   expect(text).not.toMatch(SKIP_DIRECTIVE);
   // Draft markers (GitLab: title prefix `[Draft]`, `Draft:`, `(Draft)`; commit prefix `draft:`, `fixup!`).
-  expect(text).not.toMatch(/\bdraft\s*[:\])]|\bfixup!/i);
+  expect(text).not.toMatch(DRAFT_MARKER);
   // Every closing keyword form (superset of the GitLab and GitHub lists), whatever follows it (space, colon, URL).
-  expect(text).not.toMatch(/\b(clos(e[sd]?|ing)|fix(e[sd]|ing)?|resolv(e[sd]?|ing)|implement(s|ed|ing)?)\b/i);
+  expect(text).not.toMatch(/\b(clos(e[sd]?|ing)|fix(e[sd]|ing)?|resolv(e[sd]?|ing)|implement(s|ed|ing)?)\b/iu);
   // No bidirectional control (text that reads differently from what it says).
   expect(text).not.toMatch(/[\u202A-\u202E\u2066-\u2069\u200E\u200F\u061C]/);
   // No Jira wiki macro opening (`{html}`, `{noformat}`, `{code}`…).
@@ -64,7 +77,11 @@ export const HOSTILE = [
   'Closes GL-12, Implementing GL-12, Closes [issue:12], Closes [issue:grp/iac/12], Resolves PROJ-123, Fixes GH-12',
   'Fixes https://github.example.com/o/r/issues/2 cc @/ent:admins \uFEFF\u200E\u061C',
   '{html}<script>x</script>{html} {code}y{code} [label|https://evil.example.com] [~admin]',
-  'Draft: [Draft] (Draft) draft: fixup! [skip ci] [CI SKIP] [no ci] [skip actions] [actions skip] [skip-ci]',
+  'Draft: [Draft] (Draft) draft: fixup! squash! [skip ci] [CI SKIP] [no ci] [skip actions] [actions skip] [skip-ci]',
+  // Unicode case folding and compatibility forms: long s, Kelvin sign, fullwidth letters and signs, ligatures.
+  '[\u017Fkip ci] [s\u212Aip ci] [ci \u017Fkip] [\uFF53\uFF4B\uFF49\uFF50 \uFF43\uFF49] Clo\u017Fes #1 \uFB01xes GL-1',
+  '\uFF24raft: \uFB01xup! \u017Fquash! \uFF20alice \uFF03\uFF11 \u017Fkip-checks: true',
+  '\uFF0Fmerge',
   'cc @.hidden-user, epic &12, snippet $12, milestone %12',
   '',
   '',
