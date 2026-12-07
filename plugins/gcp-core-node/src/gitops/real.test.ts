@@ -1,7 +1,7 @@
 import type { FetchLike } from '../auth/http';
 import { deleteFileMutation, jsonFileMutation, replaceFileMutation } from './mutations';
 import { createGithubGitOpsProvider, createGitlabGitOpsProvider } from './real';
-import { expectInert, HOSTILE, SKIP_DIRECTIVE } from '../helpers/inertText.testUtils';
+import { expectInert, HOSTILE, SKIP_DIRECTIVE, TRAILER_LINE } from '../helpers/inertText.testUtils';
 
 // A script URL a hostile provider could return (built so linters do not flag the test itself).
 const SCRIPT_URL = ['java', 'script:alert(1)'].join('');
@@ -97,6 +97,24 @@ describe('GitLab GitOps provider', () => {
     expectInert(mr.description, 10_000);
     expect(mr.description).toContain('Requested by: dev@example.com');
     expectInert(seen.find(s => s.url.pathname.endsWith('/repository/commits'))!.body.commit_message, 10_000);
+  });
+
+  it('git trailers: none in the commit message body nor in the description, the title and subject stay as typed', async () => {
+    const { fetch, seen } = host(route);
+    const g = createGitlabGitOpsProvider({ baseUrl: 'https://gitlab.example.com', token: 't', shadowMode: false, fetch });
+    await g.openChangeRequest({
+      ...input,
+      title: 'feat: allow bigquery',
+      description: 'Why\n\nCo-authored-by: Someone <someone@example.com>\nChangelog: added',
+      commitMessage: 'feat: allow bigquery\n\nBody\n\nCo-authored-by: Someone <someone@example.com>\nChangelog: added',
+      mutations: [replaceFileMutation('env/new.txt', 'n')],
+    });
+    const mr = seen.find(s => s.url.pathname.endsWith('/merge_requests') && s.method === 'POST')!.body;
+    expect(mr.title).toBe('feat: allow bigquery');
+    expect(mr.description).not.toMatch(TRAILER_LINE);
+    const message: string = seen.find(s => s.url.pathname.endsWith('/repository/commits'))!.body.commit_message;
+    expect(message.split('\n')[0]).toBe('feat: allow bigquery');
+    expect(message.split('\n').slice(1).join('\n')).not.toMatch(TRAILER_LINE);
   });
 
   it('maps MR state and the head pipeline', async () => {

@@ -47,9 +47,12 @@ function trusted(input: GitOpsChangeRequestInput): string[] {
   return keep;
 }
 
-/** MR/PR body: the user's description inert (helpers/inertText), then the requester as it is. */
+/**
+ * MR/PR body: the user's description inert (helpers/inertText; no line reads as a git trailer, since a merge commit can
+ * carry it), then the requester as it is.
+ */
 function describe(input: GitOpsChangeRequestInput, keep: string[]): string {
-  return `${inertBlock(input.description, 8000, keep)}\n\nRequested by: ${input.actorEmail}`;
+  return `${inertBlock(input.description, 8000, keep, { trailers: 'all' })}\n\nRequested by: ${input.actorEmail}`;
 }
 
 /** MR/PR title and commit message: user text, inert; the trusted values in it stay intact. */
@@ -59,7 +62,7 @@ function titleOf(input: GitOpsChangeRequestInput, keep: string[]): string {
 
 /** The commit message: the plugin's multi-line message, or else the title as a one-line subject. */
 function commitMessage(input: GitOpsChangeRequestInput, keep: string[]): string {
-  return input.commitMessage === undefined ? titleOf(input, keep) : inertText(input.commitMessage, 4000, keep);
+  return input.commitMessage === undefined ? titleOf(input, keep) : inertText(input.commitMessage, 4000, keep, { trailers: 'body' });
 }
 
 const notFound = (err: unknown) => (err as GcpCoreError)?.code === 'NOT_FOUND';

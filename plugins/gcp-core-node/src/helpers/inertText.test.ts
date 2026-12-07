@@ -192,11 +192,37 @@ describe('pipeline skips, draft markers, trailers and other references', () => {
     }
   });
 
-  it('no line of user text reads as a git trailer', () => {
-    const text = 'Subject\n\nCo-authored-by: Someone <someone@example.com>\nChangelog: added\n  Signed-off-by : x';
-    expect(text).toMatch(TRAILER_LINE);
-    expect(inertText(text, 300)).not.toMatch(TRAILER_LINE);
-    expect(inertLine('Changelog: added', 100)).not.toMatch(TRAILER_LINE);
+  // git reads trailers only after the first paragraph of a commit message (trailer.c, find_trailer_block_start: "The
+  // first paragraph is the title and cannot be trailers"; Documentation/git-interpret-trailers.adoc), so the rule runs
+  // where text can become a commit message body, and nowhere else.
+  it('a commit message: no body line reads as a git trailer, the subject stays as it is', () => {
+    const text = 'feat: allow x\nsecond: subject line\n\nCo-authored-by: Someone <someone@example.com>\nChangelog: added\n  Signed-off-by : x';
+    const out = inertText(text, 300, [], { trailers: 'body' });
+    expect(out.split('\n\n')[0]).toBe('feat: allow x\nsecond: subject line');
+    expect(out.split('\n\n')[1]).not.toMatch(TRAILER_LINE);
+    // A message that is only a title has no trailer.
+    expect(inertText('feat: allow x\nsecond: line', 100, [], { trailers: 'body' })).toBe('feat: allow x\nsecond: line');
+    // A message that starts with a blank line has an empty title: every line after it counts.
+    expect(inertText('\nChangelog: added', 100, [], { trailers: 'body' })).not.toMatch(TRAILER_LINE);
+    expect(inertText(' \t\nChangelog: added', 100, [], { trailers: 'body' })).not.toMatch(TRAILER_LINE);
+  });
+
+  it('a description that can become a commit body: no line reads as a git trailer', () => {
+    const out = inertBlock('feat: x\n\nChangelog: added', 300, [], { trailers: 'all' });
+    expect(out).not.toMatch(TRAILER_LINE);
+  });
+
+  it('tickets and titles: git reads no trailer there, so `key: value` lines and a typed title stay as they are', () => {
+    expect(inertText('Details:\nservice: bigquery\nenabled: true', 100)).toBe('Details:\nservice: bigquery\nenabled: true');
+    expect(inertBlock('reason: audit', 100)).toBe('```text\nreason: audit\n```');
+    expect(inertLine('feat: allow bigquery', 100)).toBe('feat: allow bigquery');
+    expect(inertLine('2026-12-06T10:15:00Z: started', 100)).toBe('2026-12-06T10:15:00Z: started');
+  });
+
+  it('the skip-checks word is broken everywhere, trailer or not', () => {
+    for (const out of [inertLine('skip-checks: true', 100), inertText('x\n\nskip-checks: true', 100), inertBlock('skip-checks: true', 100)]) {
+      expect(out).not.toMatch(SKIP_DIRECTIVE);
+    }
   });
 
   it.each(['@.hidden-user', 'epic &12', 'snippet $12', 'milestone %12'])('%j forms no reference', text => {

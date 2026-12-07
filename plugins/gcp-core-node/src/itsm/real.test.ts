@@ -191,6 +191,16 @@ describe('ITSM ticket text from user input', () => {
     expect(f.description).not.toContain('[~admin]');
     expect(f.summary.length).toBeLessThanOrEqual(255);
   });
+  it('details lines are written as `key: value`, with no mark before them (git reads no trailer in a ticket)', async () => {
+    const { fetch, seen } = fake(() => ({ status: 201, json: { key: 'C-1' } }));
+    await createJiraItsmHook({ flavor: 'dc', baseUrl: 'https://jira.example.com', projectKey: 'C', authType: 'bearer', token: 't', fetch }).recordEvent({
+      ...input,
+      summary: 'feat: enable bigquery',
+    });
+    const f = JSON.parse(seen[0].body!).fields;
+    expect(f.summary).toBe('[gcp-api-allowlist] demo-search-dev: feat: enable bigquery');
+    expect(f.description.split('\n')).toEqual(expect.arrayContaining(['feat: enable bigquery', 'service: bigquery.googleapis.com', 'enabled: true']));
+  });
   it('Jira Data Center: the user text is one {noformat} block the text cannot close, then the facts', async () => {
     const { fetch, seen } = fake(() => ({ status: 201, json: { key: 'C-1' } }));
     await createJiraItsmHook({ flavor: 'dc', baseUrl: 'https://jira.example.com', projectKey: 'C', authType: 'bearer', token: 't', fetch }).recordEvent({

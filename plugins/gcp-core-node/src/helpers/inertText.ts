@@ -53,6 +53,21 @@ const SKIP_CHECKS = /\b(s)(kip[ _-]?checks)/giu;
 const TRAILER = /^[ \t]*[A-Za-z0-9-]+[ \t]*:/;
 
 /**
+ * Where the text can be read as git trailers (`Co-authored-by:`, `Changelog:`, `Signed-off-by:`…). git reads them only
+ * in the trailer block at the end of a commit message, never in its first paragraph ("The first paragraph is the title
+ * and cannot be trailers", trailer.c, find_trailer_block_start; Documentation/git-interpret-trailers.adoc; both read in
+ * git/git on master on 2026-12-07). So the rule runs only on text that can become a commit message:
+ * - `body`: a commit message; lines after its first paragraph (all of them when it starts with a blank line).
+ * - `all`: a change request description, which the forge can write as a merge commit body (GitLab `%{description}`,
+ *   doc/user/project/merge_requests/commit_templates.md, read in gitlab-org/gitlab on master on 2026-12-07).
+ * Tickets and titles (default) get no trailer rule: git never reads them as trailers, and a `key: value` line or a
+ * `feat: …` title stays as typed. The `skip-checks` word is broken everywhere whatever this says.
+ */
+export interface InertOptions {
+  trailers?: 'body' | 'all';
+}
+
+/**
  * Brings the text to NFKC, then drops C0 and C1 control characters (NEL included) other than tab and newline, and
  * DEL; CRLF and the Unicode line and paragraph separators become LF.
  */
@@ -78,7 +93,7 @@ function keepPattern(keep: readonly string[]): RegExp {
   return new RegExp(`(?<=^|[\\s("',;])(?:${[...values, ISO_DATE_SOURCE].join('|')})(?=$|[\\s).,;:!?"'])`, 'g');
 }
 
-function neutralise(text: string, keep: readonly string[] = []): string {
+function neutralise(text: string, keep: readonly string[], options: InertOptions): string {
   const clean = stripControls(text);
   let out = '';
   let last = 0;
@@ -88,11 +103,17 @@ function neutralise(text: string, keep: readonly string[] = []): string {
   }
   out += neutralisePiece(clean.slice(last));
   // Line-start rules run on the whole text: they insert before a line, never inside a kept value. A quick action
-  // (`/merge`) and a git trailer (`Co-authored-by:`, `Changelog:`, `skip-checks:`) need the line to start with them.
-  return out
-    .split('\n')
-    .map(line => (/^\s*\//.test(line) || TRAILER.test(line) ? `${ZW}${line}` : line))
-    .join('\n');
+  // (`/merge`) and a git trailer (`Co-authored-by:`, `Changelog:`) need the line to start with them.
+  const lines = out.split('\n');
+  const from = firstTrailerLine(lines, options);
+  return lines.map((line, i) => (/^\s*\//.test(line) || (i >= from && TRAILER.test(line)) ? `${ZW}${line}` : line)).join('\n');
+}
+
+/** Index of the first line git could read as a trailer (see InertOptions); `lines.length` when none. */
+function firstTrailerLine(lines: readonly string[], options: InertOptions): number {
+  if (options.trailers === 'all') return 0;
+  const blank = lines.findIndex(line => !line.trim());
+  return options.trailers === 'body' && blank >= 0 ? blank + 1 : lines.length;
 }
 
 function neutralisePiece(text: string): string {
@@ -128,20 +149,20 @@ function cap(text: string, max: number, marker: string): string {
  * text; ISO dates and timestamps are always left as they are.
  */
 
-/** Multi-line user text, inert, at most `max` characters (commit messages, Jira bodies). */
-export function inertText(text: string, max: number, keep: readonly string[] = []): string {
-  return cap(neutralise(text, keep), max, TRUNCATED);
+/** Multi-line user text, inert, at most `max` characters (commit messages with `trailers: 'body'`, Jira bodies). */
+export function inertText(text: string, max: number, keep: readonly string[] = [], options: InertOptions = {}): string {
+  return cap(neutralise(text, keep, options), max, TRUNCATED);
 }
 
 /** One line of user text (titles), inert, at most `max` characters. */
 export function inertLine(text: string, max: number, keep: readonly string[] = []): string {
-  return cap(neutralise(text.replace(/\s*[\r\n\u2028\u2029]+\s*/g, ' ').trim(), keep), max, '…');
+  return cap(neutralise(text.replace(/\s*[\r\n\u2028\u2029]+\s*/g, ' ').trim(), keep, {}), max, '…');
 }
 
 /** Markdown: user text inside a code fence the text cannot close, inert, at most `max` characters in all. */
-export function inertBlock(text: string, max: number, keep: readonly string[] = []): string {
+export function inertBlock(text: string, max: number, keep: readonly string[] = [], options: InertOptions = {}): string {
   if (!text) return '';
-  const body = neutralise(text, keep);
+  const body = neutralise(text, keep, options);
   const longest = Math.max(0, ...(body.match(/`+/g) ?? []).map(r => r.length));
   const fence = '`'.repeat(Math.max(3, longest + 1));
   const room = max - (2 * fence.length + 'text'.length + 2);
