@@ -191,6 +191,34 @@ describe('ITSM ticket text from user input', () => {
     expect(f.description).not.toContain('[~admin]');
     expect(f.summary.length).toBeLessThanOrEqual(255);
   });
+  it('the title is at most 250 characters, plugin and project included', async () => {
+    const long = { ...input, summary: 'x'.repeat(1000) };
+    const { fetch, seen } = fake(() => ({ status: 201, json: { iid: 1, number: 1, key: 'C-1' } }));
+    await createGitlabIssueItsmHook({ baseUrl: 'https://gitlab.example.com', project: 'g/p', token: 't', fetch }).recordEvent(long);
+    await createGithubIssueItsmHook({ repository: 'o/r', token: 't', fetch }).recordEvent(long);
+    await createJiraItsmHook({ flavor: 'dc', baseUrl: 'https://jira.example.com', projectKey: 'C', authType: 'bearer', token: 't', fetch }).recordEvent(long);
+    const titles = seen.map(s => JSON.parse(s.body!)).map(b => b.title ?? b.fields.summary);
+    expect(titles).toHaveLength(3);
+    for (const t of titles) {
+      expect(t).toHaveLength(250);
+      expect(t.startsWith('[gcp-api-allowlist] demo-search-dev: xxx')).toBe(true);
+    }
+  });
+
+  it('every body keeps the trusted values inside the user text (Jira Cloud, Jira Data Center, GitLab, GitHub)', async () => {
+    const trusted = { ...input, projectId: PID, actorEmail: 'dev2@example.com', summary: 'For demo-project-001 by dev2@example.com', details: {} };
+    const { fetch, seen } = fake(() => ({ status: 201, json: { iid: 1, number: 1, key: 'C-1' } }));
+    await createJiraItsmHook({ flavor: 'cloud', baseUrl: 'https://jira.example.com', projectKey: 'C', authType: 'basic', email: 'bot@example.com', token: 't', fetch }).recordEvent(trusted);
+    await createJiraItsmHook({ flavor: 'dc', baseUrl: 'https://jira.example.com', projectKey: 'C', authType: 'bearer', token: 't', fetch }).recordEvent(trusted);
+    await createGitlabIssueItsmHook({ baseUrl: 'https://gitlab.example.com', project: 'g/p', token: 't', fetch }).recordEvent(trusted);
+    await createGithubIssueItsmHook({ repository: 'o/r', token: 't', fetch }).recordEvent(trusted);
+    const [cloud, dc, gl, gh] = seen.map(s => JSON.parse(s.body!));
+    expect(JSON.stringify(cloud.fields.description)).toContain('"For demo-project-001 by dev2@example.com"');
+    expect(dc.fields.description.split('\n')).toContain('For demo-project-001 by dev2@example.com');
+    expect(gl.description.split('\n')).toContain('For demo-project-001 by dev2@example.com');
+    expect(gh.body.split('\n')).toContain('For demo-project-001 by dev2@example.com');
+  });
+
   it('details lines are written as `key: value`, with no mark before them (git reads no trailer in a ticket)', async () => {
     const { fetch, seen } = fake(() => ({ status: 201, json: { key: 'C-1' } }));
     await createJiraItsmHook({ flavor: 'dc', baseUrl: 'https://jira.example.com', projectKey: 'C', authType: 'bearer', token: 't', fetch }).recordEvent({

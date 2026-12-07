@@ -99,6 +99,13 @@ describe('trusted values inside user text (finding: plugin fields were altered)'
     expect(inertLine('see xdemo-project-001', 100, keep)).toBe(inertLine('see xdemo-project-001', 100));
   });
 
+  it('a kept value is matched literally: its dots match no other character', () => {
+    const out = inertLine('cc j#12@example.com', 100, ['j.12@example.com']);
+    expect(out).not.toBe('cc j#12@example.com');
+    expectInert(out, 100);
+    expect(inertLine('cc j.12@example.com', 100, ['j.12@example.com'])).toBe('cc j.12@example.com');
+  });
+
   it('ISO dates and timestamps are left as they are', () => {
     for (const d of ['2026-12-06', '2026-12-06T10:15:00Z', '2026-12-06T10:15:00.123+01:00']) {
       expect(inertLine(`Expires on ${d}.`, 100)).toBe(`Expires on ${d}.`);

@@ -297,6 +297,24 @@ describe('GitHub GitOps provider', () => {
     expect(seen.find(s => s.method === 'POST' && s.url.pathname === `${R}/git/commits`)!.body.message).toBe(title);
   });
 
+  it('plugin fields stay intact in the description and in an explicit commit message', async () => {
+    const { fetch, seen } = host(route);
+    const g = createGithubGitOpsProvider({ token: 'ghp', shadowMode: false, fetch });
+    const text = 'Budget of demo-project-001 for dev2@example.com';
+    await g.openChangeRequest({
+      ...input,
+      repository: 'o/iac',
+      description: text,
+      commitMessage: `Subject\n\n${text}`,
+      projectId: PID,
+      actorEmail: 'dev2@example.com',
+      mutations: [replaceFileMutation('env/a.json', '{}\n')],
+    });
+    const pr = seen.find(s => s.method === 'POST' && s.url.pathname === `${R}/pulls`)!.body;
+    expect(pr.body.split('\n')).toContain(text);
+    expect(seen.find(s => s.method === 'POST' && s.url.pathname === `${R}/git/commits`)!.body.message).toBe(`Subject\n\n${text}`);
+  });
+
   it('refuses a branch that already exists', async () => {
     const { fetch, seen } = host((m, url, b) => (url.pathname === `${R}/git/ref/heads/gcp-core/change-1` ? { json: { object: { sha: 'x' } } } : route(m, url, b)));
     const g = createGithubGitOpsProvider({ token: 'ghp', shadowMode: false, fetch });
