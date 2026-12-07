@@ -4,7 +4,7 @@ import { createHeaderAuth } from '../auth/headerAuth';
 import { createGcpHttpClient, FetchLike, GcpHttpClient } from '../auth/http';
 import { inertBlock, inertLine, inertText } from '../helpers/inertText';
 import { safeLink } from '../helpers/safeLink';
-import { trustedField } from '../helpers/trustedFields';
+import { keepable, trustedField, writtenProjectId } from '../helpers/trustedFields';
 import type { GcpItsmHook } from './index';
 import type { TelemetryRecorder } from '../helpers/telemetry';
 
@@ -44,12 +44,12 @@ export const gitlabHeaders = (token: string) => ({ 'private-token': token });
 function trusted(input: ItsmRecordInput): string[] {
   trustedField('plugin', input.plugin);
   trustedField('action', input.action);
-  return [trustedField('projectId', input.projectId), trustedField('actorEmail', input.actorEmail)];
+  return keepable([trustedField('projectId', input.projectId), trustedField('actorEmail', input.actorEmail)]);
 }
 
 /** Ticket title shared by every hook: plugin and project as they are, then the summary (user text, inert). */
 function title(input: ItsmRecordInput, keep: string[]) {
-  const head = `[${input.plugin}] ${input.projectId}: `;
+  const head = `[${input.plugin}] ${writtenProjectId(input.projectId)}: `;
   return head + inertLine(input.summary, 250 - head.length, keep);
 }
 
@@ -67,7 +67,7 @@ function userText(input: ItsmRecordInput): string {
 /** What the plugin states about the event: plugin, action, project, actor, link. */
 function facts(input: ItsmRecordInput): string[] {
   // Checked by trusted(): no markup can form, so the lines are written as they are.
-  const lines = [`Plugin: ${input.plugin}`, `Action: ${input.action}`, `Project: ${input.projectId}`, `Actor: ${input.actorEmail}`];
+  const lines = [`Plugin: ${input.plugin}`, `Action: ${input.action}`, `Project: ${writtenProjectId(input.projectId)}`, `Actor: ${input.actorEmail}`];
   const link = safeLink(input.externalUrl);
   // The link stays clickable: safeLink already kept only a parsed https URL (no space, newline or markup), set by the
   // plugin, not by the requester.

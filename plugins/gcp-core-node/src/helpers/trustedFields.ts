@@ -37,3 +37,20 @@ export function trustedField(kind: TrustedFieldKind, value: string): string {
 
 /** Pattern of an ISO date or timestamp inside free text (kept as it is by helpers/inertText). */
 export const ISO_DATE_SOURCE = FORMATS.date.source.slice(1, -1);
+
+/**
+ * A project id that is itself an issue reference shape (`gh-12`, `gl-12`, a tracker key `proj-12`): a forge or tracker
+ * that matches references without regard to case could read it as one. Such an id is not kept as it is inside user
+ * text, and is written with a zero-width space before its digits (helpers/inertText's reference rule).
+ */
+const REFERENCE_SHAPED = /^[a-z]+-\d+$/;
+
+/** The project id as written into a ticket or change request (see REFERENCE_SHAPED). */
+export function writtenProjectId(projectId: string): string {
+  return REFERENCE_SHAPED.test(projectId) ? projectId.replace('-', '-\u200B') : projectId;
+}
+
+/** Trusted values that may be kept as they are inside user text: a reference-shaped project id is left out. */
+export function keepable(values: readonly string[]): string[] {
+  return values.filter(v => !REFERENCE_SHAPED.test(v));
+}

@@ -4,7 +4,7 @@ import { createGcpHttpClient, GcpHttpClient } from '../auth/http';
 import { githubHeaders, githubRepo, gitlabHeaders, HttpSeams } from '../itsm/real';
 import { inertBlock, inertLine, inertText } from '../helpers/inertText';
 import { safeLink } from '../helpers/safeLink';
-import { trustedField } from '../helpers/trustedFields';
+import { keepable, trustedField } from '../helpers/trustedFields';
 import { planMutations } from './mutations';
 import type { GcpGitOpsProvider, GitOpsChangeRequestInput, GitOpsFileVersion } from './types';
 
@@ -44,7 +44,7 @@ export function branchName(name: string): string {
 function trusted(input: GitOpsChangeRequestInput): string[] {
   const keep = [trustedField('actorEmail', input.actorEmail)];
   if (input.projectId !== undefined) keep.push(trustedField('projectId', input.projectId));
-  return keep;
+  return keepable(keep);
 }
 
 /**

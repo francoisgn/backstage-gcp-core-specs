@@ -55,3 +55,5 @@ url-host  plugins/gcp-core-node/src/service/service.test.ts  evilgoogleapis.com 
 email  plugins/gcp-core-common/src/email.test.ts  dev@example.xn  # e-mail format test: a top-level domain in its xn-- form (xn--zckzah, an IANA IDN test TLD), no real address
 email  plugins/gcp-core-common/src/email.test.ts  a@example.xn  # e-mail format test: an empty xn-- top-level domain is refused, no real address
 email  plugins/gcp-core-node/src/helpers/trustedFields.test.ts  dev@example.xn  # e-mail format test: a top-level domain in its xn-- form (xn--zckzah, an IANA IDN test TLD), no real address
+gcp-project-id  plugins/gcp-core-node/src/itsm/real.test.ts  gh-123456  # synthetic project id shaped like an issue reference (test of the reference rule)
+gcp-project-id  plugins/gcp-core-node/src/gitops/real.test.ts  gl-123456  # synthetic project id shaped like an issue reference (test of the reference rule)

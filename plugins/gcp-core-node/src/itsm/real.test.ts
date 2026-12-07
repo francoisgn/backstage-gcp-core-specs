@@ -219,6 +219,19 @@ describe('ITSM ticket text from user input', () => {
     expect(gh.body.split('\n')).toContain('For demo-project-001 by dev2@example.com');
   });
 
+  it('a project id shaped like an issue reference (gh-123) is never written as one', async () => {
+    const ref = { ...input, projectId: 'gh-123456', summary: 'About gh-123456', details: {} };
+    const { fetch, seen } = fake(() => ({ status: 201, json: { iid: 1, number: 1, key: 'C-1' } }));
+    await createGithubIssueItsmHook({ repository: 'o/r', token: 't', fetch }).recordEvent(ref);
+    await createJiraItsmHook({ flavor: 'dc', baseUrl: 'https://jira.example.com', projectKey: 'C', authType: 'bearer', token: 't', fetch }).recordEvent(ref);
+    const [gh, dc] = seen.map(s => JSON.parse(s.body!));
+    for (const text of [gh.title, gh.body, dc.fields.summary, dc.fields.description]) {
+      expect(text).not.toMatch(/\b[a-z]+-\d/i);
+      expect(text.replace(/\u200B/g, '')).toContain('gh-123456');
+    }
+    expect(gh.body.split('\n')).toContain('Project: gh-\u200B123456');
+  });
+
   it('details lines are written as `key: value`, with no mark before them (git reads no trailer in a ticket)', async () => {
     const { fetch, seen } = fake(() => ({ status: 201, json: { key: 'C-1' } }));
     await createJiraItsmHook({ flavor: 'dc', baseUrl: 'https://jira.example.com', projectKey: 'C', authType: 'bearer', token: 't', fetch }).recordEvent({

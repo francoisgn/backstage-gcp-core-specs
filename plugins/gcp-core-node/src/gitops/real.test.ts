@@ -297,6 +297,14 @@ describe('GitHub GitOps provider', () => {
     expect(seen.find(s => s.method === 'POST' && s.url.pathname === `${R}/git/commits`)!.body.message).toBe(title);
   });
 
+  it('a project id shaped like an issue reference (gl-123) is not kept as it is', async () => {
+    const { fetch, seen } = host(route);
+    const g = createGithubGitOpsProvider({ token: 'ghp', shadowMode: false, fetch });
+    await g.openChangeRequest({ ...input, repository: 'o/iac', title: 'Budget of gl-123456', projectId: 'gl-123456', mutations: [replaceFileMutation('env/a.json', '{}\n')] });
+    const pr = seen.find(s => s.method === 'POST' && s.url.pathname === `${R}/pulls`)!.body;
+    expect(pr.title).not.toMatch(/\b[a-z]+-\d/i);
+  });
+
   it('plugin fields stay intact in the description and in an explicit commit message', async () => {
     const { fetch, seen } = host(route);
     const g = createGithubGitOpsProvider({ token: 'ghp', shadowMode: false, fetch });
