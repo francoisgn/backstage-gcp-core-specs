@@ -9,10 +9,20 @@
  *
  * The input is cut to 4096 characters before any rule runs; the word the cut falls in is dropped whole, so no part of
  * a secret cut there is left, and the result then ends with `…`. No pattern has a nested or ambiguous quantifier, so
- * none backtracks on a text that fails to match: each rule costs linear time, except two whose search may read the
- * same part again, at most quadratic time in the cut input (a few milliseconds at 4096 characters): the token shapes,
- * whose search may start again inside a run (`eyJ-eyJ-…`), and the credential headers, whose unclosed quoted value is
- * read to the end of the text before the value is taken to the end of its line (`cookie: "` on every line).
+ * none backtracks on a text that fails to match: each rule costs linear time, except four whose search may read the
+ * same part again, at most quadratic time in the cut input:
+ * - the token shapes, whose search may start again inside a run (`eyJ-eyJ-…`), and the credential headers, whose
+ *   unclosed quoted value is read to the end of the text before the value is taken to the end of its line
+ *   (`cookie: "` on every line): a few milliseconds at 4096 characters;
+ * - the prose pairs (credentialPairs.ts, weakPairs): every credential key followed by `,` reads the rest of the run
+ *   as its candidate value (`pw,` repeated): about 50 to 70 milliseconds at 4096 characters, paid again for every
+ *   field redacted;
+ * - the key check (credentialPairs.ts, isCredentialKey): the trailing number is stripped from the end of the key with
+ *   a pattern that may start again at every digit of a long run followed by another character (`111…1a`): about
+ *   10 to 15 milliseconds at 4096 characters.
+ * redactValue does not cut an object key before the key check: there the last cost grows with the square of the key
+ * length (about 0.6 s at 30,000 characters, 7 s at 100,000). Keys come from the code that calls it (toErrorBody reads
+ * the details a plugin sets); a caller that passes an object read from outside should bound its keys.
  * redactTime.test.ts holds a failing shape per rule, at 300 and 4096 characters, under a time bound.
  */
 import { isCredentialKey, redactCredentialPairs, redactSchemes } from './credentialPairs';

@@ -36,6 +36,12 @@ const FAILING_SHAPES: Array<[string, (n: number) => string]> = [
   ['opaque run with symbols', n => fill('a+', n)],
   ['userinfo without a host', n => fill('a:b@', n)],
   ['words before a key', n => `${fill('a ', n - 10)}password=x`],
+  ['prose keys each followed by a comma (quadratic, see redact.ts)', n => fill('pw,\u0301', n)],
+  ['a key of a long digit run (quadratic, see redact.ts)', n => `${fill('1', n - 1)}a`],
+  ['scheme words at line ends', n => fill('token: Bearer\n', n)],
+  ['keys after encoded separators', n => fill('a%3D', n)],
+  ['scheme credentials that end with a scheme word', n => fill('Bearer "Bearer\n', n)],
+  ['pairs inside credential elements', n => fill('<pass>pin=1 ', n)],
 ];
 
 describe('redactText: no rule backtracks on a failing shape', () => {
