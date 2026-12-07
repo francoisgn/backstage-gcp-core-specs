@@ -94,6 +94,47 @@ describe('redaction of header names and schemeless userinfo (hardening)', () => 
   });
 });
 
+describe('redactText and redactValue share one list of credential key names', () => {
+  it.each([
+    ['DB_PASSWORD=zzz1', 'zzz1'],
+    ['db_password: zzz2', 'zzz2'],
+    ['my_token=zzz3', 'zzz3'],
+    ['PGPASSWORD=zzz4', 'zzz4'],
+    ['access_key=zzz5', 'zzz5'],
+    ['access-key: zzz6', 'zzz6'],
+    ['bearer=zzz7', 'zzz7'],
+    ['auth=zzz8', 'zzz8'],
+    ['assertion=zzz9', 'zzz9'],
+    ['dbPwd=zzz10', 'zzz10'],
+    ['"x-goog-iap-jwt-assertion": "zzz11"', 'zzz11'],
+    ['private_key=zzz12', 'zzz12'],
+    ['credentials=zzz13', 'zzz13'],
+    [`${'x_'.repeat(40)}password=zzz14`, 'zzz14'],
+  ])('%s hides the secret', (input, secret) => {
+    expect(redactText(input)).not.toContain(secret);
+  });
+
+  it('a key name redacts in text exactly when it redacts in a value', () => {
+    const keys = [
+      'password', 'DB_PASSWORD', 'PGPASSWORD', 'privateToken', 'x-api-key', 'apikey', 'access_key', 'AccountKey', 'bearer',
+      'auth', 'assertion', 'dbPwd', 'client_secret', 'sig', 'sas', 'pass', 'credentials', 'jwt', 'session_id', 'cookie',
+      'authorization', 'passphrase', 'signature', 'tokenUrl', 'ticketKey', 'projectKey', 'name', 'region',
+    ];
+    for (const k of keys) {
+      const inValue = (redactValue({ [k]: 'v4lue' }) as Record<string, string>)[k] === '<redacted>';
+      const inText = !redactText(`${k}=v4lue`).includes('v4lue');
+      expect([k, inText]).toEqual([k, inValue]);
+    }
+  });
+
+  it('a long run of key-like characters is handled in linear time', () => {
+    const started = Date.now();
+    redactText(`${'a-'.repeat(50_000)}=x`);
+    redactText(`${'a_'.repeat(50_000)}password`);
+    expect(Date.now() - started).toBeLessThan(2000);
+  });
+});
+
 describe('isGcpCoreError', () => {
   it('does not accept inherited object keys as codes', () => {
     expect(isGcpCoreError(Object.assign(new Error('x'), { name: 'GcpCoreError', code: 'constructor' }))).toBe(false);

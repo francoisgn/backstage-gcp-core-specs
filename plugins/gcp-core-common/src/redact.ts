@@ -8,19 +8,29 @@
  */
 const RESOURCE_NAME = /^(?:[a-z][a-zA-Z]+\/[A-Za-z0-9_-]{1,63}\/?)+$/;
 /**
- * A key naming a credential, matched on its end once lowercased with `-` turned into `_`, so header names and
- * camelCase keys count too (`PRIVATE-TOKEN`, `x-api-key`, `X-Auth-Token`, `privateToken`, `apiKey`); `tokenUrl`,
- * `ticketKey` or `projectKey` do not. Also session ids, JWTs and assertions (`sessionId`, `x-goog-iap-jwt-assertion`),
- * `accessKey`, `bearer`, `…auth` and `…Pwd`.
+ * Names of credential keys, the one list `redactValue` (object keys) and `redactText` (`key=value` and `key: value`
+ * pairs) share. A key counts when it ends with one of them, any case, so header names, camelCase and environment-style
+ * names count too (`PRIVATE-TOKEN`, `x-api-key`, `X-Auth-Token`, `privateToken`, `apiKey`, `DB_PASSWORD`,
+ * `PGPASSWORD`, `dbPwd`, `x-goog-iap-jwt-assertion`); `tokenUrl`, `ticketKey` or `projectKey` do not.
  */
-const CREDENTIAL_KEY =
-  /(?:token|secret|password|passwd|passphrase|pwd|api_?key|access_?key|authorization|auth|bearer|cookie|session(?:_?id)?|jwt|assertion|signature|account_?key|private_?key|credentials?)$/;
-const isCredentialKey = (key: string) => CREDENTIAL_KEY.test(key.toLowerCase().replace(/-/g, '_'));
+const CREDENTIAL_KEY_NAMES = [
+  'token', 'secret', 'password', 'passwd', 'passphrase', 'pass', 'pwd', 'api[_-]?key', 'access[_-]?key', 'account[_-]?key',
+  'private[_-]?key', 'authorization', 'auth', 'bearer', 'cookie', 'session(?:[_-]?id)?', 'jwt', 'assertion', 'signature',
+  'sig', 'sas', 'credentials?',
+].join('|');
+const CREDENTIAL_KEY = new RegExp(`(?:${CREDENTIAL_KEY_NAMES})$`, 'i');
+const isCredentialKey = (key: string) => CREDENTIAL_KEY.test(key);
+/**
+ * A `key=value` or `key: value` pair whose key (letters, digits, `_`, `-`) ends with a credential key name. The match
+ * starts only at the start of a key, so a long run costs linear time.
+ */
+const CREDENTIAL_PAIR = new RegExp(`(?<![A-Za-z0-9_-])([A-Za-z0-9_-]*?(?:${CREDENTIAL_KEY_NAMES}))(["']?\\s*[=:]\\s*["']?)[^\\s"',;&]+`, 'gi');
 
 export function redactText(text: string): string {
   const R = '<redacted>';
   let out = String(text);
-  out = out.replace(/\b[a-z][a-z0-9+.-]*:\/\/[^\s"'<>]+/gi, raw => {
+  // The scheme is bounded (32 characters) so that a long run without `://` costs linear time.
+  out = out.replace(/\b[a-z][a-z0-9+.-]{0,31}:\/\/[^\s"'<>]+/gi, raw => {
     try {
       const u = new URL(raw);
       return `${u.protocol}//${u.host}${u.pathname === '/' && !raw.endsWith('/') ? '' : u.pathname}`;
@@ -31,10 +41,7 @@ export function redactText(text: string): string {
   // Credential headers: everything up to the end of the value (any scheme: Bearer, Token, Negotiate, Digest…).
   out = out.replace(/\b((?:proxy-)?authorization|(?:set-)?cookie)(["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\r\n]*)/gi, `$1$2${R}`);
   out = out.replace(/\b(Bearer|Basic|Token|Negotiate|Digest|NTLM)\s+[A-Za-z0-9._~+/=-]+/gi, `$1 ${R}`);
-  out = out.replace(
-    /\b((?:access_|refresh_|id_|private_|client_)?token|secret|client_secret|password|passwd|passphrase|pass|pwd|api[_-]?key|apikey|access[_-]?key|session(?:[_-]?id)?|jwt|signature|sig|account_?key|shared_?access_?key|sas)(["']?\s*[=:]\s*["']?)[^\s"',;&]+/gi,
-    `$1$2${R}`,
-  );
+  out = out.replace(CREDENTIAL_PAIR, `$1$2${R}`);
   // userinfo without a scheme: `user:password@host` or `//user:password@host`; the password may hold `@` or `/`
   // (up to the last `@` before a host name). The host is a dotted name, a bracketed IPv6 address, or a single label
   // followed by a port, a path or the end (`localhost:5432`, `db/`).
