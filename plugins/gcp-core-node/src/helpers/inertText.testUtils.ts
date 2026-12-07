@@ -1,4 +1,6 @@
 // Shared by the provider tests: hostile user text and the check that a forge would not act on it.
+import { spawnSync } from 'node:child_process';
+
 /**
  * Issue references GitLab and GitHub recognise without a `#` or `!` sigil: full issue and work-item URLs, `GL-12`,
  * `[issue:12]`, `[issue:group/project/12]`, external tracker keys and `GH-12`.
@@ -27,6 +29,18 @@ export const DRAFT_MARKER = /\bdraft\s*[:\])]|\bfixup!|\bsquash!/iu;
 
 /** A line git would read as a trailer (`Token: value`), e.g. `Co-authored-by:`, `Changelog:`, `skip-checks:`. */
 export const TRAILER_LINE = /^[ \t]*[A-Za-z0-9-]+[ \t]*:/m;
+
+/**
+ * The trailers git reads in a commit message (`git interpret-trailers --parse`, git 2.x), or, without git on the
+ * machine, the trailer-shaped lines of its last paragraph (the same rule, as a fixture: trailer.c reads the last
+ * paragraph only, a line `Token: value`).
+ */
+export function parsedTrailers(message: string): string {
+  const git = spawnSync('git', ['interpret-trailers', '--parse'], { input: message, encoding: 'utf8' });
+  if (git.status === 0) return git.stdout.trim();
+  const last = message.trim().split(/\n\s*\n/).pop() ?? '';
+  return last.split('\n').filter(line => TRAILER_LINE.test(line)).join('\n');
+}
 
 /** Text a forge would act on: quick action at a line start, mention, issue/MR reference, closing keyword. */
 export function expectInert(text: string, maxLength: number) {

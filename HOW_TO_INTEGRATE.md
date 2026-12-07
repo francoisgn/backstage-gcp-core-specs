@@ -102,8 +102,10 @@ for group reads.
     domain of letters or in its `xn--` form; at most 254 characters. A user whose catalog e-mail is outside it is
     not resolved (`UNAUTHENTICATED`), and such an address is ignored as a directory manager or a notification
     recipient. The requester's text
-    (summary, details, title, description, commit message) is neutralised so that no forge or tracker acts on it;
-    those trusted values and ISO dates inside it stay intact.
+    (summary, details, title, description, commit message) is cut to its length cap, then neutralised so that no
+    forge or tracker acts on it; those trusted values and ISO dates inside it stay intact. No line of a change request
+    title, description or commit message reads as a git trailer, since a merge commit can carry it (a title such as
+    `feat: x` gets a zero-width space before it); ticket text keeps its `key: value` lines.
   - ITSM `webhook`: a JSON `POST` of the event with a `timestamp`; with `itsm.webhook.secret`, the headers
     `X-Gcp-Core-Timestamp` (Unix seconds) and `X-Gcp-Core-Signature: sha256=<hex HMAC-SHA256 of "<timestamp>.<body>">`.
     The receiver recomputes the signature over the raw body and rejects an old timestamp. In shadow mode no ticket

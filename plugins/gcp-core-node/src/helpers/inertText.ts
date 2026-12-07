@@ -53,18 +53,21 @@ const SKIP_CHECKS = /\b(s)(kip[ _-]?checks)/giu;
 const TRAILER = /^[ \t]*[A-Za-z0-9-]+[ \t]*:/;
 
 /**
- * Where the text can be read as git trailers (`Co-authored-by:`, `Changelog:`, `Signed-off-by:`…). git reads them only
- * in the trailer block at the end of a commit message, never in its first paragraph ("The first paragraph is the title
- * and cannot be trailers", trailer.c, find_trailer_block_start; Documentation/git-interpret-trailers.adoc; both read in
- * git/git on master on 2026-12-07). So the rule runs only on text that can become a commit message:
- * - `body`: a commit message; lines after its first paragraph (all of them when it starts with a blank line).
- * - `all`: a change request description, which the forge can write as a merge commit body (GitLab `%{description}`,
- *   doc/user/project/merge_requests/commit_templates.md, read in gitlab-org/gitlab on master on 2026-12-07).
- * Tickets and titles (default) get no trailer rule: git never reads them as trailers, and a `key: value` line or a
- * `feat: …` title stays as typed. The `skip-checks` word is broken everywhere whatever this says.
+ * `trailers`: the text can end up in a commit message, so no line of it may read as a git trailer (`Co-authored-by:`,
+ * `Changelog:`, `Signed-off-by:`…). git reads trailers in the last paragraph of a commit message
+ * (Documentation/git-interpret-trailers.adoc; trailer.c, find_trailer_block_start; read in git/git on master on
+ * 2026-12-07), and a forge builds merge and squash commit messages from a change request: GitHub's default merge commit
+ * message ends with the pull request title ("The default message includes the pull request number and title",
+ * github/docs on main, content/repositories/configuring-branches-and-merges-in-your-repository/
+ * configuring-pull-request-merges/configuring-commit-merging-for-pull-requests.md line 19, quoted by the round-5
+ * review of 2026-12-07), GitLab's templates can end with `%{title}` or
+ * `%{description}` (doc/user/project/merge_requests/commit_templates.md, read in gitlab-org/gitlab on master on
+ * 2026-12-07). So every line of a change request title, description and commit message gets the rule, the first one
+ * included (a `feat: …` title gets a zero-width space before it too). Tickets (default) get no trailer rule: a
+ * `key: value` line stays as typed. The `skip-checks` word is broken everywhere whatever this says.
  */
 export interface InertOptions {
-  trailers?: 'body' | 'all';
+  trailers?: boolean;
 }
 
 /**
@@ -104,20 +107,14 @@ function neutralise(text: string, keep: readonly string[], options: InertOptions
   out += neutralisePiece(clean.slice(last));
   // Line-start rules run on the whole text: they insert before a line, never inside a kept value. A quick action
   // (`/merge`) and a git trailer (`Co-authored-by:`, `Changelog:`) need the line to start with them.
-  const lines = out.split('\n');
-  const from = firstTrailerLine(lines, options);
-  return lines.map((line, i) => (/^\s*\//.test(line) || (i >= from && TRAILER.test(line)) ? `${ZW}${line}` : line)).join('\n');
-}
-
-/** Index of the first line git could read as a trailer (see InertOptions); `lines.length` when none. */
-function firstTrailerLine(lines: readonly string[], options: InertOptions): number {
-  if (options.trailers === 'all') return 0;
-  const blank = lines.findIndex(line => !line.trim());
-  return options.trailers === 'body' && blank >= 0 ? blank + 1 : lines.length;
+  return out
+    .split('\n')
+    .map(line => (/^\s*\//.test(line) || (options.trailers && TRAILER.test(line)) ? `${ZW}${line}` : line))
+    .join('\n');
 }
 
 function neutralisePiece(text: string): string {
-  return text
+  const marked = text
     // Mentions, GitHub enterprise-team mentions (`@/ent:slug`) and GitLab user names starting with `.` included.
     .replace(/(^|[^\w])@(?=[\w/.-])/g, `$1@${ZW}`)
     // Sigil references: issue `#`, merge request `!`, epic `&`, snippet `$`, milestone `%`.
@@ -127,8 +124,8 @@ function neutralisePiece(text: string): string {
     .replace(DRAFT, m => `${m[0]}${ZW}${m.slice(1)}`)
     .replace(/\[~/g, `[${ZW}~`)
     // Jira wiki macros (`{noformat}`, `{html}`, `{code}`…) and links (`[label|url]`) are not formed.
-    .replace(/\{(?=[a-z])/giu, `{${ZW}`)
-    .replace(/\[(?=[^\]\n]*\|)/g, `[${ZW}`)
+    .replace(/\{(?=[a-z])/giu, `{${ZW}`);
+  return jiraLinkOpeners(marked)
     .replace(/\|/g, `${ZW}|`)
     .replace(CLOSING, m => `${m[0]}${ZW}${m.slice(1)}`)
     // References without a sigil: the closing pattern is configurable by the forge's administrator, so no keyword
@@ -139,8 +136,37 @@ function neutralisePiece(text: string): string {
     .replace(/(?<=[A-Za-z:/-])(?=\d)/g, ZW);
 }
 
-function cap(text: string, max: number, marker: string): string {
-  if (text.length <= max) return text;
+/**
+ * Jira link openers: a `[` followed by a `|` before any `]` or line end is broken (`[label|url]` forms no link). One
+ * pass: each match is a run up to the next `]`, `|` or line end, and holds its `|` when it has one, so a long run of
+ * `[` costs linear time (a look-ahead from every `[` cost quadratic time).
+ */
+export function jiraLinkOpeners(text: string): string {
+  return text.replace(/[^\]\n|]*\|?/g, run => (run.endsWith('|') ? run.replace(/\[/g, `[${ZW}`) : run));
+}
+
+/** One line: every run of white space that holds a line break becomes one space, ends trimmed (linear time). */
+export function oneLine(text: string): string {
+  return text
+    .split(/[\r\n\u2028\u2029]/)
+    .map(part => part.trim())
+    .filter(part => part)
+    .join(' ');
+}
+
+/**
+ * The input is cut to the output cap before any rule runs, so no rule ever reads more than `max` characters, whatever
+ * length a caller lets through (the output is capped at `max` anyway). A cut never leaves half of a surrogate pair.
+ */
+function head(text: string, max: number): { text: string; cut: boolean } {
+  if (text.length <= max) return { text, cut: false };
+  const cutText = text.slice(0, max);
+  return { text: /[\uD800-\uDBFF]$/.test(cutText) ? cutText.slice(0, -1) : cutText, cut: true };
+}
+
+/** At most `max` characters; `marker` ends the text when it was cut, here or before the rules (`cut`). */
+function cap(text: string, max: number, marker: string, cut: boolean): string {
+  if (!cut && text.length <= max) return text;
   return text.slice(0, Math.max(0, max - marker.length)) + marker;
 }
 
@@ -149,22 +175,25 @@ function cap(text: string, max: number, marker: string): string {
  * text; ISO dates and timestamps are always left as they are.
  */
 
-/** Multi-line user text, inert, at most `max` characters (commit messages with `trailers: 'body'`, Jira bodies). */
+/** Multi-line user text, inert, at most `max` characters (commit messages with `trailers: true`, Jira bodies). */
 export function inertText(text: string, max: number, keep: readonly string[] = [], options: InertOptions = {}): string {
-  return cap(neutralise(text, keep, options), max, TRUNCATED);
+  const input = head(text, max);
+  return cap(neutralise(input.text, keep, options), max, TRUNCATED, input.cut);
 }
 
-/** One line of user text (titles), inert, at most `max` characters. */
-export function inertLine(text: string, max: number, keep: readonly string[] = []): string {
-  return cap(neutralise(text.replace(/\s*[\r\n\u2028\u2029]+\s*/g, ' ').trim(), keep, {}), max, '…');
+/** One line of user text (titles with `trailers: true`, ticket summaries), inert, at most `max` characters. */
+export function inertLine(text: string, max: number, keep: readonly string[] = [], options: InertOptions = {}): string {
+  const input = head(text, max);
+  return cap(neutralise(oneLine(input.text), keep, options), max, '…', input.cut);
 }
 
 /** Markdown: user text inside a code fence the text cannot close, inert, at most `max` characters in all. */
 export function inertBlock(text: string, max: number, keep: readonly string[] = [], options: InertOptions = {}): string {
   if (!text) return '';
-  const body = neutralise(text, keep, options);
+  const input = head(text, max);
+  const body = neutralise(input.text, keep, options);
   const longest = Math.max(0, ...(body.match(/`+/g) ?? []).map(r => r.length));
   const fence = '`'.repeat(Math.max(3, longest + 1));
   const room = max - (2 * fence.length + 'text'.length + 2);
-  return `${fence}text\n${cap(body, room, TRUNCATED)}\n${fence}`;
+  return `${fence}text\n${cap(body, room, TRUNCATED, input.cut)}\n${fence}`;
 }

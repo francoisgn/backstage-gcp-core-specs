@@ -5,7 +5,14 @@
  * `Proxy-Authorization`, `Cookie` and `Set-Cookie`; credentials after an auth scheme word; values of `token`, `secret`,
  * `password`, `api_key`… pairs; known token shapes (Google OAuth `ya29.`, GitHub `gh*_`, GitLab `glpat-`, Slack
  * `xox*-`, JWT) and any opaque run of 32+ characters. The result is capped at 300 characters.
+ *
+ * The input is cut to 4096 characters before any rule runs (every rule is linear, and the cut bounds what a caller can
+ * make it read); the word the cut falls in is dropped whole, so no part of a secret cut there is left, and the result
+ * then ends with `…`.
  */
+import { redactUserinfo } from './userinfo';
+
+const INPUT_MAX = 4096;
 const RESOURCE_NAME = /^(?:[a-z][a-zA-Z]+\/[A-Za-z0-9_-]{1,63}\/?)+$/;
 /**
  * Names of credential keys, the one list `redactValue` (object keys) and `redactText` (`key=value` and `key: value`
@@ -26,9 +33,18 @@ const isCredentialKey = (key: string) => CREDENTIAL_KEY.test(key);
  */
 const CREDENTIAL_PAIR = new RegExp(`(?<![A-Za-z0-9_-])([A-Za-z0-9_-]*?(?:${CREDENTIAL_KEY_NAMES}))(["']?\\s*[=:]\\s*["']?)[^\\s"',;&]+`, 'gi');
 
+/** The first INPUT_MAX characters, without the word the cut falls in (it may be part of a secret). */
+function head(text: string): { text: string; cut: boolean } {
+  if (text.length <= INPUT_MAX) return { text, cut: false };
+  let end = INPUT_MAX;
+  while (end > 0 && !/\s/.test(text[end])) end--;
+  return { text: text.slice(0, end), cut: true };
+}
+
 export function redactText(text: string): string {
   const R = '<redacted>';
-  let out = String(text);
+  const input = head(String(text));
+  let out = input.text;
   // The scheme is bounded (32 characters) so that a long run without `://` costs linear time.
   out = out.replace(/\b[a-z][a-z0-9+.-]{0,31}:\/\/[^\s"'<>]+/gi, raw => {
     try {
@@ -42,13 +58,8 @@ export function redactText(text: string): string {
   out = out.replace(/\b((?:proxy-)?authorization|(?:set-)?cookie)(["']?\s*[:=]\s*)(?:"[^"]*"|'[^']*'|[^\r\n]*)/gi, `$1$2${R}`);
   out = out.replace(/\b(Bearer|Basic|Token|Negotiate|Digest|NTLM)\s+[A-Za-z0-9._~+/=-]+/gi, `$1 ${R}`);
   out = out.replace(CREDENTIAL_PAIR, `$1$2${R}`);
-  // userinfo without a scheme: `user:password@host` or `//user:password@host`; the password may hold `@` or `/`
-  // (up to the last `@` before a host name). The host is a dotted name, a bracketed IPv6 address, or a single label
-  // followed by a port, a path or the end (`localhost:5432`, `db/`).
-  out = out.replace(
-    /(^|[\s"'(=]|\/\/)[^\s"'@/:()]+:[^\s"']*@(?=[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+|\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9-]+(?:[:/\s"'),;]|$))/g,
-    `$1${R}@`,
-  );
+  // userinfo without a scheme: `user:password@host` or `//user:password@host` (userinfo.ts).
+  out = redactUserinfo(out);
   out = out.replace(/\bya29\.[A-Za-z0-9._-]+/g, R);
   out = out.replace(/\bgh[pousr]_[A-Za-z0-9]{20,}/g, R);
   out = out.replace(/\bglpat-[A-Za-z0-9_-]{10,}/g, R);
@@ -57,7 +68,7 @@ export function redactText(text: string): string {
   // Opaque runs of 32+ characters, except Google resource names (`folders/<id>/projects/<project-id>`).
   out = out.replace(/(?<![<\w])[A-Za-z0-9_+/=-]{32,}/g, run => (RESOURCE_NAME.test(run) ? run : R));
   out = out.replace(/(<redacted>)(\s*<redacted>)+/g, '$1');
-  return out.length > 300 ? `${out.slice(0, 300)}…` : out;
+  return out.length > 300 || input.cut ? `${out.slice(0, 300)}…` : out;
 }
 
 /**

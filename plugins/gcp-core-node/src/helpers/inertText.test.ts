@@ -1,5 +1,7 @@
-import { inertBlock, inertLine, inertText } from './inertText';
-import { expectInert, GITLAB_DEFAULT_CLOSING, HOSTILE, ISSUE_REFERENCE, SKIP_DIRECTIVE, TRAILER_LINE } from './inertText.testUtils';
+import { inertBlock, inertLine, inertText, jiraLinkOpeners, oneLine } from './inertText';
+import { expectInert, GITLAB_DEFAULT_CLOSING, HOSTILE, ISSUE_REFERENCE, parsedTrailers, SKIP_DIRECTIVE, TRAILER_LINE } from './inertText.testUtils';
+
+const ZW_ = '\u200B';
 
 describe('inert user text (forge quick actions, mentions, references)', () => {
   it('a block is fenced, neutralised and capped', () => {
@@ -199,27 +201,37 @@ describe('pipeline skips, draft markers, trailers and other references', () => {
     }
   });
 
-  // git reads trailers only after the first paragraph of a commit message (trailer.c, find_trailer_block_start: "The
-  // first paragraph is the title and cannot be trailers"; Documentation/git-interpret-trailers.adoc), so the rule runs
-  // where text can become a commit message body, and nowhere else.
-  it('a commit message: no body line reads as a git trailer, the subject stays as it is', () => {
-    const text = 'feat: allow x\nsecond: subject line\n\nCo-authored-by: Someone <someone@example.com>\nChangelog: added\n  Signed-off-by : x';
-    const out = inertText(text, 300, [], { trailers: 'body' });
-    expect(out.split('\n\n')[0]).toBe('feat: allow x\nsecond: subject line');
-    expect(out.split('\n\n')[1]).not.toMatch(TRAILER_LINE);
-    // A message that is only a title has no trailer.
-    expect(inertText('feat: allow x\nsecond: line', 100, [], { trailers: 'body' })).toBe('feat: allow x\nsecond: line');
-    // A message that starts with a blank line has an empty title: every line after it counts.
-    expect(inertText('\nChangelog: added', 100, [], { trailers: 'body' })).not.toMatch(TRAILER_LINE);
-    expect(inertText(' \t\nChangelog: added', 100, [], { trailers: 'body' })).not.toMatch(TRAILER_LINE);
+  // git reads trailers in the last paragraph of a commit message (trailer.c, find_trailer_block_start;
+  // Documentation/git-interpret-trailers.adoc), and a forge composes merge and squash commit messages from a change
+  // request's title, description and commit messages: GitHub's default merge commit message ends with the pull request
+  // title (github/docs, configuring-commit-merging-for-pull-requests.md). So every text that can end up in a commit
+  // message gets the rule on every line, its first line included; tickets do not.
+  const ZW = '\u200B';
+  const forged = 'Co-authored-by: Mallory <victim@example.com>';
+
+  it('a change request title: never a git trailer, even as the last paragraph of a merge commit', () => {
+    const title = inertLine(forged, 255, [], { trailers: true });
+    expect(title).not.toMatch(TRAILER_LINE);
+    expect(title.replace(ZW, '')).toBe(forged);
+    expect(parsedTrailers(`Merge pull request #12 from o/b\n\n${title}\n`)).toBe('');
   });
 
-  it('a description that can become a commit body: no line reads as a git trailer', () => {
-    const out = inertBlock('feat: x\n\nChangelog: added', 300, [], { trailers: 'all' });
-    expect(out).not.toMatch(TRAILER_LINE);
+  it('the replay itself sees the trailer when the rule is off (ticket summaries)', () => {
+    expect(inertLine(forged, 255)).toBe(forged);
+    expect(parsedTrailers(`Merge pull request #12 from o/b\n\n${inertLine(forged, 255)}\n`)).toMatch(/^Co-authored-by: Mallory/);
   });
 
-  it('tickets and titles: git reads no trailer there, so `key: value` lines and a typed title stay as they are', () => {
+  it('a commit message or a description that can become one: no line reads as a git trailer, the first one included', () => {
+    const text = `${forged}\nChangelog: added\n\nBody\n\nCo-authored-by: Someone <someone@example.com>\n  Signed-off-by : x`;
+    for (const out of [inertText(text, 300, [], { trailers: true }), inertBlock(text, 400, [], { trailers: true })]) {
+      expect(out).not.toMatch(TRAILER_LINE);
+      // Whichever paragraph a forge puts last, git finds no trailer in it.
+      for (const paragraph of out.split('\n\n')) expect(parsedTrailers(`Merge\n\n${paragraph}\n`)).toBe('');
+    }
+    expect(inertText('\nChangelog: added', 100, [], { trailers: true })).not.toMatch(TRAILER_LINE);
+  });
+
+  it('tickets: git reads no trailer there, so `key: value` lines and a typed summary stay as they are', () => {
     expect(inertText('Details:\nservice: bigquery\nenabled: true', 100)).toBe('Details:\nservice: bigquery\nenabled: true');
     expect(inertBlock('reason: audit', 100)).toBe('```text\nreason: audit\n```');
     expect(inertLine('feat: allow bigquery', 100)).toBe('feat: allow bigquery');
@@ -252,5 +264,53 @@ describe('pipeline skips, draft markers, trailers and other references', () => {
     expect(inertLine('a\u2028/merge\u2029b', 50)).not.toMatch(/[\u2028\u2029]/);
     expect(inertText('a\u2028/merge', 50).split('\n')).toHaveLength(2);
     expectInert(inertText('a\u2028/merge', 50), 50);
+  });
+});
+
+describe('long input costs linear time (the input is cut to the output cap before any rule runs)', () => {
+  const LONG = 200_000;
+  it.each([
+    ['[', '['.repeat(LONG)],
+    ['spaces then a letter', `${' '.repeat(LONG)}a`],
+    ['[ then |', `${'['.repeat(LONG)}|`],
+    ['newlines and spaces', `${' \n'.repeat(LONG / 2)}a`],
+  ])('%s', (_name, text) => {
+    const started = Date.now();
+    for (const out of [inertText(text, 8000), inertLine(text, 255), inertBlock(text, 8000)]) expect(out.length).toBeLessThanOrEqual(8000);
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+
+  it('a cut input is marked as truncated, whatever the rules dropped', () => {
+    expect(inertText(`${'\u0001'.repeat(5000)}tail`, 100)).toBe('\n… (truncated)');
+    expect(inertLine(`${'a'.repeat(300)}`, 255)).toBe(`${'a'.repeat(254)}…`);
+    expect(inertLine(`${'\u0001'.repeat(300)}`, 255)).toBe('…');
+    expect(inertBlock(`${'a'.repeat(200)}`, 100)).toContain('(truncated)');
+    expect(inertBlock(`${'\u0001'.repeat(50)}${'a'.repeat(200)}`, 100)).toBe(`\`\`\`text\n${'a'.repeat(50)}\n… (truncated)\n\`\`\``);
+  });
+
+  it('a cut never leaves half of a surrogate pair', () => {
+    // The dropped control characters bring the cut point inside the output.
+    const out = inertLine(`${'\u0001'.repeat(20)}${'a'.repeat(79)}\u{1F600}${'b'.repeat(200)}`, 100);
+    expect(out).toBe(`${'a'.repeat(79)}…`);
+  });
+
+  it('a text of exactly the cap is not cut', () => {
+    expect(inertLine('a'.repeat(255), 255)).toBe('a'.repeat(255));
+    expect(inertText('a'.repeat(100), 100)).toBe('a'.repeat(100));
+  });
+});
+
+describe('the Jira link and one-line rules are linear on their own', () => {
+  it('without any cap', () => {
+    const started = Date.now();
+    expect(jiraLinkOpeners('['.repeat(200_000))).toBe('['.repeat(200_000));
+    expect(oneLine(`${' '.repeat(200_000)}a`)).toBe('a');
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+
+  it('they keep their meaning', () => {
+    expect(jiraLinkOpeners('[a|b] [c] [d\n|e] [[f|g]')).toBe(`[${ZW_}a|b] [c] [d\n|e] [${ZW_}[${ZW_}f|g]`);
+    expect(oneLine('  a \n\t\n b\u2028c\r\nd  e ')).toBe('a b c d  e');
+    expect(oneLine(' \n ')).toBe('');
   });
 });

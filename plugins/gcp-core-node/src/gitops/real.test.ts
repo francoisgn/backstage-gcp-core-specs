@@ -1,12 +1,15 @@
 import type { FetchLike } from '../auth/http';
 import { deleteFileMutation, jsonFileMutation, replaceFileMutation } from './mutations';
 import { createGithubGitOpsProvider, createGitlabGitOpsProvider } from './real';
-import { expectInert, HOSTILE, SKIP_DIRECTIVE, TRAILER_LINE } from '../helpers/inertText.testUtils';
+import { expectInert, HOSTILE, parsedTrailers, SKIP_DIRECTIVE, TRAILER_LINE } from '../helpers/inertText.testUtils';
 
 // A script URL a hostile provider could return (built so linters do not flag the test itself).
 const SCRIPT_URL = ['java', 'script:alert(1)'].join('');
 // A project id with digits (they used to be broken by the inert-text rules).
 const PID = 'demo-project-001';
+// A requester-chosen title shaped like a git trailer, and the zero-width space that breaks it.
+const FORGED = 'Co-authored-by: Mallory <victim@example.com>';
+const ZW = '\u200B';
 
 type Route = (method: string, url: URL, body: any) => { status?: number; json?: unknown } | undefined;
 function host(route: Route) {
@@ -99,22 +102,29 @@ describe('GitLab GitOps provider', () => {
     expectInert(seen.find(s => s.url.pathname.endsWith('/repository/commits'))!.body.commit_message, 10_000);
   });
 
-  it('git trailers: none in the commit message body nor in the description, the title and subject stay as typed', async () => {
+  it('git trailers: none in the title, the commit message nor the description (a merge commit can carry each)', async () => {
     const { fetch, seen } = host(route);
     const g = createGitlabGitOpsProvider({ baseUrl: 'https://gitlab.example.com', token: 't', shadowMode: false, fetch });
     await g.openChangeRequest({
       ...input,
-      title: 'feat: allow bigquery',
+      title: FORGED,
       description: 'Why\n\nCo-authored-by: Someone <someone@example.com>\nChangelog: added',
-      commitMessage: 'feat: allow bigquery\n\nBody\n\nCo-authored-by: Someone <someone@example.com>\nChangelog: added',
+      commitMessage: `${FORGED}\nChangelog: added\n\nBody\n\nCo-authored-by: Someone <someone@example.com>`,
       mutations: [replaceFileMutation('env/new.txt', 'n')],
     });
     const mr = seen.find(s => s.url.pathname.endsWith('/merge_requests') && s.method === 'POST')!.body;
-    expect(mr.title).toBe('feat: allow bigquery');
-    expect(mr.description).not.toMatch(TRAILER_LINE);
+    expect(mr.title.replace(ZW, '')).toBe(FORGED);
     const message: string = seen.find(s => s.url.pathname.endsWith('/repository/commits'))!.body.commit_message;
-    expect(message.split('\n')[0]).toBe('feat: allow bigquery');
-    expect(message.split('\n').slice(1).join('\n')).not.toMatch(TRAILER_LINE);
+    for (const text of [mr.title, mr.description, message]) expect(text).not.toMatch(TRAILER_LINE);
+    // A custom merge commit template that ends with the title (`%{title}`).
+    expect(parsedTrailers(`Merge branch 'b' into 'main'\n\n${mr.title}\n`)).toBe('');
+  });
+
+  it('a title used as the commit message is no git trailer either', async () => {
+    const { fetch, seen } = host(route);
+    const g = createGitlabGitOpsProvider({ baseUrl: 'https://gitlab.example.com', token: 't', shadowMode: false, fetch });
+    await g.openChangeRequest({ ...input, title: FORGED, mutations: [replaceFileMutation('env/new.txt', 'n')] });
+    expect(seen.find(s => s.url.pathname.endsWith('/repository/commits'))!.body.commit_message).not.toMatch(TRAILER_LINE);
   });
 
   it('maps MR state and the head pipeline', async () => {
@@ -284,6 +294,19 @@ describe('GitHub GitOps provider', () => {
     const message: string = seen.find(s => s.method === 'POST' && s.url.pathname === `${R}/git/commits`)!.body.message;
     expect(message).not.toContain('\n');
     expect(message).not.toMatch(SKIP_DIRECTIVE);
+  });
+
+  it('a pull request title is no git trailer: GitHub\'s default merge commit message ends with it', async () => {
+    const { fetch, seen } = host(route);
+    const g = createGithubGitOpsProvider({ token: 'ghp', shadowMode: false, fetch });
+    await g.openChangeRequest({ ...input, repository: 'o/iac', title: FORGED, commitMessage: `${FORGED}\nChangelog: added`, mutations: [replaceFileMutation('env/a.json', '{}\n')] });
+    const pr = seen.find(s => s.method === 'POST' && s.url.pathname === `${R}/pulls`)!.body;
+    const message: string = seen.find(s => s.method === 'POST' && s.url.pathname === `${R}/git/commits`)!.body.message;
+    expect(pr.title.replace(ZW, '')).toBe(FORGED);
+    for (const text of [pr.title, message]) expect(text).not.toMatch(TRAILER_LINE);
+    // "The default message includes the pull request number and title" (github/docs,
+    // configuring-commit-merging-for-pull-requests.md): the title is the last paragraph of the merge commit.
+    expect(parsedTrailers(`Merge pull request #12 from o/b\n\n${pr.title}\n`)).toBe('');
   });
 
   it('plugin fields stay intact in the title, commit message and requester line', async () => {

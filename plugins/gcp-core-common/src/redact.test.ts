@@ -1,3 +1,4 @@
+import { redactUserinfo } from './userinfo';
 import { GcpCoreError, isGcpCoreError, redactText, redactValue, safeErrorSummary, toErrorBody } from './index';
 
 const LEAKY = 'POST https://bot:hunter2@git.example.com/api/v4/x?private_token=abc123&ok=1#frag failed: Authorization: Bearer ya29.a0AfH6SMBsecret token=s3cr3t password: p4ss glpat-AbCdEfGhIjKlMnOpQrStUv ghp_0123456789abcdefghijABCDEFGHIJ eyJhbGciOi.eyJzdWIiOi.SflKxwRJSMeKKF2QT4fwpM';
@@ -179,5 +180,81 @@ describe('redaction of local hosts and more credential keys (hardening)', () => 
     const out = redactValue(Object.fromEntries(keys.map(k => [k, 'v-1']))) as Record<string, string>;
     for (const k of keys) expect([k, out[k]]).toEqual([k, '<redacted>']);
     expect(redactValue({ author: 'a', sessionCount: 2, keyword: 'k' })).toEqual({ author: 'a', sessionCount: 2, keyword: 'k' });
+  });
+});
+
+describe('redactText on long input (cut before any rule runs, every rule linear)', () => {
+  it.each([
+    ['userinfo-like runs', '=a:'.repeat(70_000)],
+    ['userinfo-like runs before a host', `${'=a:'.repeat(70_000)}@host.example.com`],
+    ['delimiters inside a user part', `${'=a'.repeat(100_000)}(b:c@host.example.com`],
+    ['brackets', '['.repeat(200_000)],
+  ])('%s', (_name, text) => {
+    const started = Date.now();
+    expect(redactText(text).length).toBeLessThanOrEqual(301);
+    expect(redactUserinfo(text).length).toBeGreaterThan(0);
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+
+  it('a secret cut at the input limit leaves no part of itself', () => {
+    // 99 opaque runs (one `<redacted>` once collapsed), then the token across the 4096-character input limit.
+    const before = `${'k'.repeat(40)} `.repeat(99);
+    const token = `ghp_${'A1b2C3d4E5'.repeat(4)}`;
+    for (let pad = 0; pad < 40; pad++) {
+      const out = redactText(`${before}${' '.repeat(pad)}${token}`);
+      expect([pad, out.includes('ghp_') || out.includes('A1b2')]).toEqual([pad, false]);
+    }
+  });
+
+  it('a text of exactly the input limit is not cut', () => {
+    const tail = `${'word '.repeat(7)}ok`;
+    const text = `${`${'k'.repeat(40)} `.repeat(99)}${tail}`;
+    expect(text).toHaveLength(4096);
+    expect(redactText(text)).toBe(`<redacted> ${tail}`);
+  });
+
+  it('a cut input is marked as cut', () => {
+    expect(redactText(`${'k'.repeat(40)} `.repeat(200)).endsWith('…')).toBe(true);
+  });
+});
+
+describe('schemeless userinfo rule', () => {
+  it.each([
+    ['a:b@h1.example.com=c:d@h2.example.com x', '<redacted>@h2.example.com x'],
+    ['=a=a(b:c@host.example.com', '=a=a(<redacted>@host.example.com'],
+    ['(a:b@db:5432', '(<redacted>@db:5432'],
+    ['//u:p@[::1]:5432', '//<redacted>@[::1]:5432'],
+    ['x u:p@ y', 'x u:p@ y'],
+    ['x :p@host.example.com', 'x :p@host.example.com'],
+    ['x a/b:p@host.example.com', 'x a/b:p@host.example.com'],
+    ['x ///u:p@host.example.com', 'x ///<redacted>@host.example.com'],
+    ['"u:p@db" \'v:q@db\'', '"<redacted>@db" \'<redacted>@db\''],
+    ['u:p@a.example.com u2:p2@b.example.com', '<redacted>@a.example.com <redacted>@b.example.com'],
+    ['a@b:c@host.example.com', 'a@b:c@host.example.com'],
+    ['(a@b:c@host.example.com', '(a@b:c@host.example.com'],
+    ['a=u:p@db', '<redacted>@db'],
+    ['x/y=u:p@db', 'x/y=<redacted>@db'],
+    ['x/y(u:p@db', 'x/y(<redacted>@db'],
+    ['u:p@db.example.com@ x', '<redacted>@db.example.com@ x'],
+    ['@1:=b:c', '@1:=b:c'],
+  ])('%j', (text, expected) => {
+    expect(redactUserinfo(text)).toBe(expected);
+  });
+});
+
+describe('schemeless userinfo rule: same result as the regular expression it replaces', () => {
+  // The rule of 0.x, quadratic on a long run, kept here as the reference.
+  const REFERENCE =
+    /(^|[\s"'(=]|\/\/)[^\s"'@/:()]+:[^\s"']*@(?=[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+|\[[0-9A-Fa-f:.]+\]|[A-Za-z0-9-]+(?:[:/\s"'),;]|$))/g;
+  const ALPHABET = ['a', 'b', '1', '-', '.', ':', '@', '/', '(', ')', '=', ' ', '"', "'", '[', ']', ',', ';', '\t', 'f'];
+
+  it('on 20,000 random short texts', () => {
+    // A fixed linear congruential generator: the same texts on every run.
+    let seed = 12345;
+    const next = () => Math.floor((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 65536) % ALPHABET.length;
+    for (let n = 0; n < 20_000; n++) {
+      const text = Array.from({ length: 1 + (n % 24) }, () => ALPHABET[next()]).join('');
+      expect([text, redactUserinfo(text)]).toEqual([text, text.replace(REFERENCE, '$1<redacted>@')]);
+    }
   });
 });
