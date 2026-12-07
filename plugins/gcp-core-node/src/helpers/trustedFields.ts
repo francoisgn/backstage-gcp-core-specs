@@ -1,4 +1,4 @@
-import { GcpCoreError } from '@gcp-backstage/backstage-plugin-gcp-core-common';
+import { GcpCoreError, isValidEmail, normalizeEmail } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 
 /**
  * Fields a plugin sets itself (plugin id, action, project id, actor e-mail, dates) are written into tickets, merge
@@ -7,7 +7,6 @@ import { GcpCoreError } from '@gcp-backstage/backstage-plugin-gcp-core-common';
  * refused (INVALID_REQUEST), never rewritten. The formats hold no forge or Markdown markup: no `#`, `!`, `&`, `$`, `/`,
  * `:`, `[`, `(`, `<`, `|`, `{`, space, no `@` after a non-word character, no `www.` host.
  */
-const LABEL = '[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?';
 const FORMATS = {
   /** Backstage plugin id, kebab case (e.g. `gcp-api-allowlist`). */
   plugin: /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/,
@@ -16,13 +15,13 @@ const FORMATS = {
   /** Project id syntax (https://docs.cloud.google.com/resource-manager/docs/creating-managing-projects#before_you_begin). */
   projectId: /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/,
   /**
-   * Lowercased e-mail (SUITE.md §5 "Identity"), common address characters only; the local part ends with a letter,
-   * digit or `_`, so the `@` always follows a word character and cannot open a mention.
+   * Normalised e-mail (SUITE.md §5 "Identity"): the suite's one e-mail format (`isValidEmail` of gcp-core-common, which
+   * the identity resolver applies too, so a signed-in user is never refused here), already normalised.
    */
-  actorEmail: new RegExp(`^[a-z0-9_](?:[a-z0-9._%+'-]{0,62}[a-z0-9_])?@${LABEL}(?:\\.${LABEL})*\\.[a-z]{2,63}$`),
+  actorEmail: { test: (v: string) => v === normalizeEmail(v) && isValidEmail(v) },
   /** ISO 8601 date, or date and time with an optional fraction and offset. */
   date: /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})?)?$/,
-} as const;
+} as const satisfies Record<string, { test(value: string): boolean }>;
 
 const MAX_LENGTH: Record<TrustedFieldKind, number> = { plugin: 64, action: 100, projectId: 30, actorEmail: 254, date: 40 };
 

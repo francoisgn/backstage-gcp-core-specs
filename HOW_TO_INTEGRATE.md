@@ -93,8 +93,14 @@ for group reads.
     at call time too, and `GcpCoreService.http` sends the backend's Google token to `https://*.googleapis.com` only.
   - ITSM tickets and GitOps change requests: the fields a plugin sets itself (`plugin`, `action`, `projectId`,
     `actorEmail`, and the optional `projectId` of a change request) must have a strict format (kebab-case plugin id,
-    dotted action, Google Cloud project id, lowercased e-mail); they are written as they are, and a value outside
-    the format is refused (`INVALID_REQUEST`: an ITSM result `failed`, a GitOps error). The requester's text
+    dotted action, Google Cloud project id, normalised e-mail); they are written as they are, and a value outside
+    the format is refused (`INVALID_REQUEST`: an ITSM result `failed`, a GitOps error). The e-mail format is the
+    suite's one definition (`isValidEmail` of gcp-core-common), the one the identity resolver, the directory and
+    notifications apply too, so a signed-in user is never refused here: a local part of up to 64 letters, digits and
+    `.` `_` `%` `+` `'` `-` that starts and ends with a letter, a digit or `_`; a domain of DNS labels; a top-level
+    domain of letters or in its `xn--` form; at most 254 characters. A user whose catalog e-mail is outside it is
+    not resolved (`UNAUTHENTICATED`), and such an address is ignored as a directory manager or a notification
+    recipient. The requester's text
     (summary, details, title, description, commit message) is neutralised so that no forge or tracker acts on it;
     those trusted values and ISO dates inside it stay intact.
   - ITSM `webhook`: a JSON `POST` of the event with a `timestamp`; with `itsm.webhook.secret`, the headers

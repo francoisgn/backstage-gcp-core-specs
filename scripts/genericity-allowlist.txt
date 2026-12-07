@@ -52,3 +52,6 @@ url-host  *  nodemailer.com  # nodemailer official documentation (transport inte
 url-host  docs/suite/brand/_build/fonts/OFL-Roboto.txt  github.com/googlefonts  # upstream of the Roboto font, required by its OFL 1.1 licence text
 url-host  docs/suite/brand/_build/fonts/OFL-Roboto.txt  scripts.sil.org  # SIL Open Font License URL, part of the verbatim licence text
 url-host  plugins/gcp-core-node/src/service/service.test.ts  evilgoogleapis.com  # look-alike host the shared Google client must refuse (credential host restriction test)
+email  plugins/gcp-core-common/src/email.test.ts  dev@example.xn  # e-mail format test: a top-level domain in its xn-- form (xn--zckzah, an IANA IDN test TLD), no real address
+email  plugins/gcp-core-common/src/email.test.ts  a@example.xn  # e-mail format test: an empty xn-- top-level domain is refused, no real address
+email  plugins/gcp-core-node/src/helpers/trustedFields.test.ts  dev@example.xn  # e-mail format test: a top-level domain in its xn-- form (xn--zckzah, an IANA IDN test TLD), no real address
