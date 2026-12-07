@@ -263,21 +263,6 @@ function schemeValueEnd(text: string, start: number, end: number): number {
 
 /** Inner values read again per replaced value (see strongPairs). */
 const INNER_MAX = 8;
-const LINE_END = /[\r\n]/g;
-/**
- * Where a value that fails closed at `from` ends: the first line end at or after `from` (or the end of the text), or
- * past the credential that follows when the line ends with a scheme word (see schemeValueEnd). Reads the last word of
- * the line once more, and only back to `from`.
- */
-function failClosedEnd(text: string, from: number): number {
-  LINE_END.lastIndex = from;
-  const end = LINE_END.exec(text)?.index ?? text.length;
-  let wordEnd = end;
-  while (wordEnd > from && (text[wordEnd - 1] === ' ' || text[wordEnd - 1] === '\t')) wordEnd--;
-  let wordStart = wordEnd;
-  while (wordStart > from && !/\s/u.test(text[wordStart - 1])) wordStart--;
-  return Math.max(end, schemeValueEnd(text, wordStart, wordEnd));
-}
 /** A part of a value that is only opening punctuation (`{"`, `[{`, `(`): written as it is, it holds nothing. */
 const OPENING_ONLY = /^[\s{[(\\"'`]*$/;
 /** A part of a value, replaced unless it is only opening punctuation. */
@@ -291,10 +276,9 @@ const hidden = (part: string) => (OPENING_ONLY.test(part) ? part : R);
  * included (`{"auth": <redacted>}}`): a key read inside a value may be part of the secret (`password=Zq7xWpass:abc`),
  * so nothing of a value is ever shown that a value read whole would have hidden. The scan only moves forward. An
  * inner value that starts inside the value being replaced is read again from its start, so at most INNER_MAX of them
- * are read per value; past that bound the scan fails closed: the replaced part runs to the end of the line, or past
- * the credential after a scheme word that ends the line, and no pair that starts before it is read (an inner value
- * goes past the end of its line only that way, see failClosedEnd). Each part of the text is read a bounded number of
- * times, linear time.
+ * are read per value; past that bound the scan fails closed: the replaced part runs to the end of the text, unread
+ * (the end of the line would not do: a separator may cross a line end, and so may a scheme word's credential).
+ * Each part of the text is read a bounded number of times, linear time.
  */
 function strongPairs(text: string): string {
   let out = '';
@@ -311,12 +295,11 @@ function strongPairs(text: string): string {
     if (keyStart < valueTo) {
       // A credential pair inside the value being replaced: the replaced part runs to the end of its value too.
       if (start < valueTo && ++reread > INNER_MAX) {
-        // Past the bound, the scan fails closed: the value being replaced runs to the end of its line, pairs unread.
-        valueTo = failClosedEnd(text, valueTo);
-        PAIR_HEAD.lastIndex = valueTo;
-      } else {
-        valueTo = Math.max(valueTo, valueEnd(text, start));
+        // Past the bound, the scan fails closed: the value being replaced runs to the end of the text, unread.
+        valueTo = text.length;
+        break;
       }
+      valueTo = Math.max(valueTo, valueEnd(text, start));
       continue;
     }
     const end = valueEnd(text, start);

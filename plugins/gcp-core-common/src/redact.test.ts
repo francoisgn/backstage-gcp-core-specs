@@ -560,10 +560,11 @@ describe('credential pairs, round 2: the rest of the class', () => {
     expect(redactText(`${atBound} ${atBound} tail`).endsWith(' tail')).toBe(true);
   });
 
-  it('past the bound on inner values read again, the rest of the line is replaced, the next line is not', () => {
+  it('past the bound on inner values read again, the rest of the text is replaced (fails closed)', () => {
     const pastBound = `password="${'token=a1 '.repeat(9)}"`;
-    const out = redactText(`${pastBound} tail token=Zq7xW\nnext`);
-    expect([out.includes('tail'), out.includes('Zq7xW'), out.endsWith('\nnext')]).toEqual([false, false, true]);
+    expect(redactText(`before ${pastBound} tail\nnext`)).toBe('before password=<redacted>');
+    // A separator may cross a line end: the end of the line would leave this value shown.
+    expect(redactText(`password=${'token=a&'.repeat(9)}pass=\nZq7xW next`)).toBe('password=<redacted>');
   });
 
   it.each(['the token is Zq7xW', 'Basic is Zq7xW'])(
