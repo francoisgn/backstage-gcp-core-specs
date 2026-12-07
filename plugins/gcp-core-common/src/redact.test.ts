@@ -533,4 +533,38 @@ describe('credential pairs, round 2: the rest of the class', () => {
     expect(redactText('password rejected')).toBe('password rejected');
     expect(redactText('--password hunter rejected')).toBe('--password <redacted> rejected');
   });
+
+  it.each([
+    // Each clause of the rule "written like a secret", alone.
+    ['letters and digits', 'password hunter2 rejected', 'password <redacted> rejected'],
+    ['mixed case after the first letter', 'password hunTer rejected', 'password <redacted> rejected'],
+    ['a symbol inside', 'password hunter!x rejected', 'password <redacted> rejected'],
+    ['a capital first letter only is a word', 'password Rejected twice', 'password Rejected twice'],
+    // Words that look like a secret and are not: a date or timestamp, a Google resource name.
+    ['a timestamp', 'password 2026-12-07T10:00:00Z expired', 'password 2026-12-07T10:00:00Z expired'],
+    ['a resource name', 'secret projects/PROJECT_1/secrets/db-1 not found', 'secret projects/PROJECT_1/secrets/db-1 not found'],
+    ['a resource name that ends a sentence', 'missing secret projects/PROJECT_1/secrets/db-1.', 'missing secret projects/PROJECT_1/secrets/db-1.'],
+  ])('a prose value, %s: %j becomes %j', (_clause, text, expected) => {
+    expect(redactText(text)).toBe(expected);
+  });
+
+  it.each(['Bearer', 'SharedKeyLite', 'GNAP', 'PrivateToken', 'SCRAM-SHA-256', 'AWS4-HMAC-SHA256', 'x.Token', '(Basic'])(
+    'a flag value that ends with the scheme word %j takes the credential after it',
+    scheme => {
+      expect(redactText(`--token ${scheme} Zq7xW next`)).toBe('--token <redacted> next');
+    },
+  );
+
+  it('the bound on inner values read again is per value: a later value gets its own', () => {
+    const many = `password="${'token=a1 '.repeat(9)}"`;
+    const out = redactText(`${many} password="token=Zq7xW next"`);
+    expect([out.match(/token=/g)?.length, out.endsWith(' password="token=<redacted>')]).toEqual([9, true]);
+  });
+
+  it.each(['the token is Zq7xW', 'Basic is Zq7xW'])(
+    'pairs before schemes: a scheme word used as a key keeps its whole value hidden (%j)',
+    text => {
+      expect(redactText(text)).not.toContain('Zq7xW');
+    },
+  );
 });

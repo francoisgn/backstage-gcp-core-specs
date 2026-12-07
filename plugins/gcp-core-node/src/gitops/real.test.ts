@@ -339,6 +339,18 @@ describe('GitHub GitOps provider', () => {
     }
   });
 
+  it('a project id that holds a configured reference prefix is not kept as it is inside user text', async () => {
+    for (const [prefixes, kept] of [[undefined, true], [['PROJ'], false]] as const) {
+      const { fetch, seen } = host(route);
+      const g = createGithubGitOpsProvider({ token: 'ghp', shadowMode: false, fetch, referencePrefixes: prefixes });
+      const text = 'Budget of my-proj-123';
+      await g.openChangeRequest({ ...input, repository: 'o/iac', title: text, description: text, commitMessage: text, projectId: 'my-proj-123', mutations: [replaceFileMutation('env/a.json', '{}\n')] });
+      const pr = seen.find(s => s.method === 'POST' && s.url.pathname === `${R}/pulls`)!.body;
+      const message: string = seen.find(s => s.method === 'POST' && s.url.pathname === `${R}/git/commits`)!.body.message;
+      for (const written of [pr.title, pr.body, message]) expect([prefixes, /proj-\d/i.test(written)]).toEqual([prefixes, kept]);
+    }
+  });
+
   it('a gh-<digits> word in the requester e-mail is broken by default', async () => {
     const { fetch, seen } = host(route);
     const g = createGithubGitOpsProvider({ token: 'ghp', shadowMode: false, fetch });
