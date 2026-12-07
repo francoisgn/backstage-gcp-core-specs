@@ -97,9 +97,10 @@ for group reads.
     `name-123456` or `my-project-001`, and e-mails such as `ops-12@example.com`, can be copied and searched from the
     ticket), except where a forge reads a reference without any configuration: a zero-width space goes after a sigil
     (`a%12@…`, GitLab's milestone `%`) and before the digits of a `gh-<digits>` or `gl-<digits>` word anywhere in the
-    value. If your tracker or forge links other keys (a Jira project key, a GitHub or GitLab custom autolink prefix),
-    list them in `gcpCore.referencePrefixes` (`[PROJ, TICKET-]`, default `[]`): the digits after each prefix, any
-    case, get the same break; `*` breaks every digit run after a hyphen (then `name-123456` or `my-project-001` is no
+    value, as a word (not right after a letter or digit: `my-gh-12` is broken, `high-12` is not). If your tracker or
+    forge links other keys (a Jira project key, a GitHub or GitLab custom autolink prefix), list them in
+    `gcpCore.referencePrefixes` (`[PROJ, TICKET-]`, default `[]`): the digits after each prefix standing as a word,
+    any case, get the same break (`PROJ`: `my-proj-12`, not `myproj-12`); `*` breaks every digit run after a hyphen (then `name-123456` or `my-project-001` is no
     longer byte for byte in tickets: an exact search or a copy into `gcloud --project` fails). A value outside
     the format is refused (`INVALID_REQUEST`: an ITSM result `failed`, a GitOps error). The e-mail format is the
     suite's one definition (`isValidEmail` of gcp-core-common), the one the identity resolver, the directory and

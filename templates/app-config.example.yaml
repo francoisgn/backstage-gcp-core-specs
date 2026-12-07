@@ -54,8 +54,9 @@ gcpCore:
       adminPrincipals: [platform-admins@example.com]
       everyoneReads: true
   # Tracker keys and autolink prefixes your tickets and change requests link (e.g. [PROJ, TICKET-]); the digits after
-  # them inside a project id or an e-mail get a zero-width space. Default []: only GitHub/GitLab's own forms (gh-12,
-  # gl-12, sigils) are broken; project ids such as name-123456 stay byte for byte. `*` breaks every digit run after a
+  # them inside a project id or an e-mail get a zero-width space, when the prefix stands as a word (PROJ breaks
+  # my-proj-12, not myproj-12). Default []: only GitHub/GitLab's own forms (gh-12, gl-12 as a word, sigils) are
+  # broken; project ids such as name-123456 or high-123456 stay byte for byte. `*` breaks every digit run after a
   # hyphen (project ids no longer copy byte for byte).
   referencePrefixes: []
   itsm:

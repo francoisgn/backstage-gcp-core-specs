@@ -63,11 +63,13 @@ const rules = new Map<string, RegExp>();
 /**
  * Where a zero-width space goes in a trusted value. By default, only where a forge reads a reference without any
  * configuration: after a sigil before a word character (issue `#`, merge request `!`, epic `&`, snippet `$`, milestone
- * `%`, as in user text: `a%12@…`), before the digits of a `gh-<digits>` or `gl-<digits>` word wherever it stands
- * (`GH-12` is a GitHub issue reference: https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/autolinked-references-and-urls);
- * nothing else. A Google project id such as `name-123456` or `my-project-123456`, and an e-mail such as
- * `ops-12@example.com`, are written byte for byte. With prefixes, also before the digits after each prefix, any case,
- * with or without a hyphen (`PROJ`: `proj-12`, `proj12`); with `*`, before every digit run that follows a hyphen
+ * `%`, as in user text: `a%12@…`), before the digits of a `gh-<digits>` or `gl-<digits>` word wherever it stands as a
+ * word, that is not right after a letter or digit (`GH-12` is a GitHub issue reference:
+ * https://docs.github.com/en/get-started/writing-on-github/working-with-advanced-formatting/autolinked-references-and-urls;
+ * `my-gh-12` and `a_gh-12` are broken, `high-12` and `webgl-12` are not); nothing else. A Google project id such as
+ * `name-123456` or `my-project-123456`, and an e-mail such as `ops-12@example.com`, are written byte for byte. With
+ * prefixes, also before the digits after each prefix standing as a word, any case, with or without a hyphen (`PROJ`:
+ * `proj-12`, `my-proj12`, not `myproj-12`); with `*`, before every digit run that follows a hyphen
  * (`name-123456` and `my-project-123456` included: such an id can then no longer be copied or searched byte for byte
  * from the ticket).
  */
@@ -75,8 +77,9 @@ function breakRule(prefixes: readonly string[]): RegExp {
   const key = prefixes.join('\n');
   let rule = rules.get(key);
   if (!rule) {
-    const configured = prefixes.filter(p => p !== ANY_PREFIX).map(p => `${escape(p)}-?`);
-    const after = ['g[hl]-', ...configured, ...(prefixes.includes(ANY_PREFIX) ? ['-'] : [])];
+    // A `gh-`/`gl-` word and a configured prefix count as a word: not after a letter or digit (`high-12` is no `gh-12`).
+    const words = ['g[hl]-', ...prefixes.filter(p => p !== ANY_PREFIX).map(p => `${escape(p)}-?`)];
+    const after = [`(?<![a-z0-9])(?:${words.join('|')})`, ...(prefixes.includes(ANY_PREFIX) ? ['-'] : [])];
     rule = new RegExp(`(?<=[#!&$%])(?=\\w)|(?<=${after.map(p => `(?:${p})`).join('|')})(?=\\d)`, 'gi');
     rules.set(key, rule);
   }

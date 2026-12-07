@@ -98,7 +98,9 @@ const ZW = '\u200B';
 
 describe('a trusted value, by default: only what a forge reads without configuration is broken', () => {
   // Google project ids (`name-123456`, `words-words-123456`), and e-mails with digits, stay byte for byte: copy and search work.
-  it.each(['demo-project-001', 'my-project-123456', 'fluent-horizon-123456', 'name-123456', 'project-123456', 'abcd-12', 'abc123def', 'a1-b2-33', 'proj-12-34', 'x-1-y-2', 'abcdef', 'dev2@example.com', 'ops-12@example.com', 'ops@xn--12-abc.example.com', 'my-1a-12'])(
+  it.each(['demo-project-001', 'my-project-123456', 'fluent-horizon-123456', 'name-123456', 'project-123456', 'abcd-12', 'abc123def', 'a1-b2-33', 'proj-12-34', 'x-1-y-2', 'abcdef', 'dev2@example.com', 'ops-12@example.com', 'ops@xn--12-abc.example.com', 'my-1a-12',
+    // `gh-`/`gl-` inside a longer word is not GitHub's or GitLab's word: no break.
+    'high-123456', 'raleigh-123456', 'webgl-123456', 'sleigh-12-x', 'hugh-1@example.com', '1gh-1@example.com', 'agh-12@example.com'])(
     '%s is kept and written as it is',
     value => {
       expect(keepable([value])).toEqual([value]);
@@ -107,16 +109,15 @@ describe('a trusted value, by default: only what a forge reads without configura
   );
 
   it.each([
-    // GitHub's `GH-<number>` and GitLab's `GL-<number>` words, anywhere, whatever stands around them.
+    // GitHub's `GH-<number>` and GitLab's `GL-<number>` words, wherever they stand as a word (not after a letter or digit).
     ['gh-123456', `gh-${ZW}123456`],
     ['gl-123456', `gl-${ZW}123456`],
     ['my-gh-123', `my-gh-${ZW}123`],
     ['gh-123-x', `gh-${ZW}123-x`],
     ['demo-gl-1a', `demo-gl-${ZW}1a`],
     ['_gh-1@example.com', `_gh-${ZW}1@example.com`],
-    ['1gh-1@example.com', `1gh-${ZW}1@example.com`],
     ['gh-1_x@example.com', `gh-${ZW}1_x@example.com`],
-    ['agh-12@example.com', `agh-${ZW}12@example.com`],
+    ['a.gh-12@example.com', `a.gh-${ZW}12@example.com`],
     // Sigils (issue `#`, merge request `!`, epic `&`, snippet `$`, milestone `%`), as in user text.
     ['a%12@example.com', `a%${ZW}12@example.com`],
     ['ops%team@example.com', `ops%${ZW}team@example.com`],
@@ -134,7 +135,7 @@ describe('a trusted value, by default: only what a forge reads without configura
     };
     for (const c of ['a', 'g', 'h']) walk(c);
     expect(ids.length).toBeGreaterThan(50_000);
-    const FORGE_READS = /g[hl]-\d/i;
+    const FORGE_READS = /(?<![a-z0-9])g[hl]-\d/i;
     const wrong = ids.filter(id => {
       const w = writtenValue(id);
       return w.replace(/\u200B/g, '') !== id || FORGE_READS.test(w) || (w === id) === FORGE_READS.test(id) || (keepable([id]).length === 1) !== (w === id);
@@ -155,6 +156,11 @@ describe('a trusted value with operator reference prefixes (gcpCore.referencePre
     [['*'], 'project-123456', `project-${ZW}123456`],
     [['PROJECT'], 'project-123456', `project-${ZW}123456`],
     [['PROJ'], 'name-123456', 'name-123456'],
+    // A configured prefix is a word too: not after a letter or digit.
+    [['PROJ'], 'myproj-12', 'myproj-12'],
+    [['PROJ'], 'a1proj12', 'a1proj12'],
+    [['PROJ'], 'a_proj-12@example.com', `a_proj-${ZW}12@example.com`],
+    [['TICKET-'], 'xticket-9z', 'xticket-9z'],
     [['*'], 'ops-12@example.com', `ops-${ZW}12@example.com`],
     [['*'], 'ops@xn--12-abc.example.com', `ops@xn--${ZW}12-abc.example.com`],
     [['*'], 'my-1a-12', `my-${ZW}1a-${ZW}12`],
