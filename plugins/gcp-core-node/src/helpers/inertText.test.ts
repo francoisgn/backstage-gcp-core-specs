@@ -314,3 +314,31 @@ describe('the Jira link and one-line rules are linear on their own', () => {
     expect(oneLine(' \n ')).toBe('');
   });
 });
+
+describe('the output cap never splits a surrogate pair, and the fence stays inside the cap', () => {
+  const LONE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+  it('every function, every offset, with and without the trailer rule', () => {
+    for (let pad = 0; pad < 4; pad++) {
+      for (const n of [60, 128, 140, 5000]) {
+        const text = `${'a'.repeat(pad)}${'\u{1F600}'.repeat(n)}`;
+        for (const options of [{}, { trailers: true }]) {
+          const outs = [inertLine(text, 255, [], options), inertText(text, 100, [], options), inertBlock(text, 120, [], options), inertText(text, 8000, [], options)];
+          for (const out of outs) expect([pad, n, LONE.test(out)]).toEqual([pad, n, false]);
+        }
+      }
+    }
+  });
+
+  it.each([
+    ['backticks only', '`'.repeat(8000)],
+    ['a long run then text', `${'`'.repeat(5000)}\nx`],
+    ['runs of growing length', Array.from({ length: 120 }, (_, i) => '`'.repeat(i + 1)).join(' ')],
+  ])('%s: a block is at most its cap and its fence is not closed early', (_name, text) => {
+    for (const max of [8000, 4000, 200]) {
+      const out = inertBlock(text, max);
+      expect([max, out.length <= max]).toEqual([max, true]);
+      const fence = out.split('\n')[0].replace('text', '');
+      expect(out.split('\n').filter(l => l.startsWith(fence))).toHaveLength(2);
+    }
+  });
+});

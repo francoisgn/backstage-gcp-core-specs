@@ -39,18 +39,23 @@ export function trustedField(kind: TrustedFieldKind, value: string): string {
 export const ISO_DATE_SOURCE = FORMATS.date.source.slice(1, -1);
 
 /**
- * A project id that is itself an issue reference shape (`gh-12`, `gl-12`, a tracker key `proj-12`): a forge or tracker
- * that matches references without regard to case could read it as one. Such an id is not kept as it is inside user
- * text, and is written with a zero-width space before its digits (helpers/inertText's reference rule).
+ * A reference-like part of a trusted value: a word that starts with a letter, then `-` and a digit run that ends the
+ * word (`gh-12`, a tracker key `proj-12`, and inside a longer value `my-gh-12`, `ab2-12`, `gh-12-x`,
+ * `demo-project-001`, `ops-12@example.com`). A forge or tracker that matches references without regard to case (an
+ * external tracker key, a custom autolink prefix, `GH-12`) could read it as one, wherever it stands in the value. Such a
+ * value is not kept as it is inside user text, and is written with a zero-width space before each such digit run
+ * (the same break helpers/inertText puts in user text).
  */
-const REFERENCE_SHAPED = /^[a-z]+-\d+$/;
+const REFERENCE_LIKE = /(?<![A-Za-z0-9_])([A-Za-z][A-Za-z0-9_]*-)(\d+)(?![A-Za-z0-9_])/g;
 
-/** The project id as written into a ticket or change request (see REFERENCE_SHAPED). */
-export function writtenProjectId(projectId: string): string {
-  return REFERENCE_SHAPED.test(projectId) ? projectId.replace('-', '-\u200B') : projectId;
+const hasReference = (value: string) => value.search(REFERENCE_LIKE) >= 0;
+
+/** A trusted value (project id, actor e-mail) as written into a ticket or change request (see REFERENCE_LIKE). */
+export function writtenValue(value: string): string {
+  return value.replace(REFERENCE_LIKE, '$1\u200B$2');
 }
 
-/** Trusted values that may be kept as they are inside user text: a reference-shaped project id is left out. */
+/** Trusted values that may be kept as they are inside user text: a value with a reference-like part is left out. */
 export function keepable(values: readonly string[]): string[] {
-  return values.filter(v => !REFERENCE_SHAPED.test(v));
+  return values.filter(v => !hasReference(v));
 }

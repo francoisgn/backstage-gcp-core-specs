@@ -258,3 +258,111 @@ describe('schemeless userinfo rule: same result as the regular expression it rep
     }
   });
 });
+
+/** True when the text holds half of a surrogate pair. */
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
+describe('credential pairs, by class: any key shape, any separator, any value form', () => {
+  // Key shapes: plain, env style, header style, camelCase, prefixed, and keys made of two words.
+  const KEYS = [
+    'password', 'PASSWORD', 'db_password', 'DB_PASSWORD', 'PGPASSWORD', 'dbPassword', 'x-password', 'passwd', 'passphrase',
+    'passcode', 'pass', 'pwd', 'MYSQL_PWD', 'pin', 'userPin', 'pin_code', 'otp', 'totp', 'otp_code', 'token', 'Token',
+    'api_token', 'accessToken', 'X-Auth-Token', 'secret', 'client_secret', 'SECRET_KEY', 'secretKey', 'secret-key',
+    'aws_secret_access_key', 'api_key', 'apiKey', 'x-api-key', 'private_key', 'signing_key', 'encryption_key', 'master_key',
+    'account_key', 'AccountKey', 'auth', 'oauth', 'auth_code', 'authorization', 'bearer', 'basic', 'digest', 'negotiate',
+    'ntlm', 'cookie', 'session', 'sessionId', 'session_id', 'sid', 'JSESSIONID', 'PHPSESSID', 'jwt', 'assertion',
+    'signature', 'sig', 'sas', 'credential', 'credentials', 'connectionString', 'connection_string', 'conn_str', 'dsn',
+  ];
+  const SEPARATORS = ['=', ':', ' = ', ' : ', '\t=\t', ': ', ' =', '= ', ':=', '=>', '\uFF1A', '\uFF1D', ' \uFF1A ', '  =  '];
+  const QUOTES = [['', ''], ['"', '"'], ["'", "'"]];
+
+  it('the value never shows, whatever the key shape, separator and quoting', () => {
+    const leaks: string[] = [];
+    for (const key of KEYS) {
+      for (const sep of SEPARATORS) {
+        for (const [open, close] of QUOTES) {
+          for (const [k, v] of [[key, 'Zq7x'], [`"${key}"`, 'Zq7x'], [`'${key}'`, 'Zq7x']]) {
+            const text = `before ${k}${sep}${open}${v}${close} after`;
+            if (redactText(text).includes('Zq7x')) leaks.push(text);
+          }
+        }
+      }
+    }
+    expect(leaks).toEqual([]);
+  });
+
+  it('a quoted value is hidden up to its closing quote, spaces included', () => {
+    for (const text of ['{"password": "abc def ghi"}', "password='abc def'", 'token = "abc def"', 'secret: "abc\tdef"']) {
+      const out = redactText(text);
+      expect([text, /abc|def|ghi/.test(out)]).toEqual([text, false]);
+    }
+  });
+
+  it('a scheme word used as a key, with spaces around the separator, hides its value', () => {
+    for (const key of ['token', 'Token', 'bearer', 'Bearer', 'basic', 'digest', 'negotiate', 'ntlm', 'NTLM']) {
+      for (const sep of [' = ', '\t=\t', ' =\t', ' : ']) {
+        const text = `${key}${sep}S3CR3Tabc`;
+        expect([text, redactText(text).includes('S3CR3T')]).toEqual([text, false]);
+      }
+    }
+  });
+
+  it('a key that only ends with the letters of a short credential name is ordinary text', () => {
+    for (const text of ['compass: north', 'bypass=yes', 'kansas: city', 'spin=fast', 'raid: 5', 'design: ok', 'keyword: k',
+      'ticketKey=T-1', 'projectKey: K', 'author: a', 'region=eu', 'topic: x']) {
+      expect(redactText(text)).toBe(text);
+    }
+  });
+
+  it('a pair keeps its key and separator, one marker for the value', () => {
+    expect(redactText('token = abc')).toBe('token = <redacted>');
+    expect(redactText('Bearer: abc')).toBe('Bearer: <redacted>');
+  });
+
+  it('the scheme words are still redacted in their own form', () => {
+    expect(redactText('header Bearer abc.def-123')).toBe('header Bearer <redacted>');
+    expect(redactText('use Basic dXNlcjpwYXNz now')).toBe('use Basic <redacted> now');
+  });
+
+  it('text and value agree on every key shape', () => {
+    for (const k of KEYS) {
+      const inValue = (redactValue({ [k]: 'v4lue' }) as Record<string, string>)[k] === '<redacted>';
+      const inText = !redactText(`${k}=v4lue`).includes('v4lue');
+      expect([k, inValue, inText]).toEqual([k, true, true]);
+    }
+    for (const k of ['compass', 'bypass', 'kansas', 'spin', 'ticketKey', 'projectKey', 'keyword', 'tokenUrl']) {
+      const inValue = (redactValue({ [k]: 'v4lue' }) as Record<string, string>)[k] === '<redacted>';
+      expect([k, inValue]).toEqual([k, false]);
+    }
+  });
+
+  it.each([
+    ['key-like runs', 'token'.repeat(100_000)],
+    ['keys then spaces', `${'token '.repeat(83_334)}`],
+    ['keys and separators', `${'token = '.repeat(62_500)}`],
+    ['quoted keys and open quotes', `${'"password": "'.repeat(38_462)}`],
+    ['fullwidth separators', `${'a\uFF1A'.repeat(250_000)}`],
+    ['separators only', `${' = : '.repeat(100_000)}`],
+  ])('%s: 500,000 characters in linear time', (_name, text) => {
+    const started = Date.now();
+    expect(redactText(text).length).toBeLessThanOrEqual(301);
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+});
+
+describe('the output cap never splits a surrogate pair', () => {
+  it('at every offset', () => {
+    for (let pad = 0; pad < 4; pad++) {
+      const out = redactText(`${'x'.repeat(pad)}${'\u{1F600}'.repeat(400)}`);
+      expect([pad, LONE_SURROGATE.test(out)]).toEqual([pad, false]);
+    }
+  });
+});
+
+describe('the userinfo rule is linear on runs separated by white space', () => {
+  it.each([': ', 'a ', '[\n', ' /', '@ '])('%j repeated to 500,000 characters', unit => {
+    const started = Date.now();
+    redactUserinfo(unit.repeat(500_000 / unit.length));
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+});

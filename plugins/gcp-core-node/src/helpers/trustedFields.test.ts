@@ -1,5 +1,5 @@
 import { isValidEmail, normalizeEmail } from '@gcp-backstage/backstage-plugin-gcp-core-common';
-import { trustedField } from './trustedFields';
+import { keepable, trustedField, writtenValue } from './trustedFields';
 
 describe('trusted plugin fields: inserted as they are, or refused', () => {
   it.each([
@@ -91,5 +91,42 @@ describe('trusted plugin fields: inserted as they are, or refused', () => {
 
   it('refuses a value that is not a string', () => {
     expect(() => trustedField('projectId', undefined as unknown as string)).toThrow(expect.objectContaining({ code: 'INVALID_REQUEST' }));
+  });
+});
+
+describe('a trusted value never carries a reference-like part into forge text', () => {
+  // What a forge or tracker may read as a reference, any case: a word that starts with a letter, `-`, digits.
+  const REFERENCE = /\b[A-Za-z][A-Za-z0-9_]*-\d+\b/;
+  const REFERENCE_LIKE_IDS = ['gh-123', 'gl-123456', 'ab2-123', 'my-gh-123', 'gh-123-x', 'demo-project-001', 'a1-b2-33', 'proj-12-34', 'x-1-y-2'];
+  const PLAIN_IDS = ['demo-project-x1', 'abcdef', 'demo-project', 'abc123def', 'a-1b2c3'];
+
+  it.each(REFERENCE_LIKE_IDS)('%s is not kept, and is written broken', id => {
+    expect(trustedField('projectId', id)).toBe(id);
+    expect(keepable([id])).toEqual([]);
+    expect(writtenValue(id)).not.toMatch(REFERENCE);
+    expect(writtenValue(id).replace(/\u200B/g, '')).toBe(id);
+  });
+
+  it.each(PLAIN_IDS)('%s is kept and written as it is', id => {
+    expect(keepable([id])).toEqual([id]);
+    expect(writtenValue(id)).toBe(id);
+  });
+
+  it('an actor e-mail with a reference-like local part is treated the same way', () => {
+    expect(keepable(['ops-12@example.com', 'dev2@example.com'])).toEqual(['dev2@example.com']);
+    expect(writtenValue('ops-12@example.com')).not.toMatch(REFERENCE);
+  });
+
+  it('every valid project id over a small alphabet: kept exactly when it holds no reference, written without one', () => {
+    const alphabet = ['a', 'b', '1', '2', '-'];
+    const ids: string[] = [];
+    const walk = (prefix: string) => {
+      if (prefix.length >= 6 && /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/.test(prefix)) ids.push(trustedField('projectId', prefix));
+      if (prefix.length < 8) for (const c of alphabet) walk(prefix + c);
+    };
+    for (const c of ['a', 'b']) walk(c);
+    expect(ids.length).toBeGreaterThan(10_000);
+    const wrong = ids.filter(id => (keepable([id]).length === 1) === REFERENCE.test(id) || REFERENCE.test(writtenValue(id)));
+    expect(wrong).toEqual([]);
   });
 });

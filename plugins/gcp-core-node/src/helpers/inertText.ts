@@ -11,6 +11,7 @@
  * ligatures, `ſ` and the Kelvin sign become their plain forms), and every case-insensitive rule below also carries the
  * `u` flag (Unicode case folding): whatever a forge folds or normalises, the rules have seen it first.
  */
+import { cutWhole } from './cutWhole';
 import { ISO_DATE_SOURCE } from './trustedFields';
 
 const ZW = '​';
@@ -157,6 +158,8 @@ export function oneLine(text: string): string {
 /**
  * The input is cut to the output cap before any rule runs, so no rule ever reads more than `max` characters, whatever
  * length a caller lets through (the output is capped at `max` anyway). A cut never leaves half of a surrogate pair.
+ * Cost: every rule is linear; the NFKC step is the most expensive one on hostile input (combining marks to reorder),
+ * measured at about 0.1 s for 8000 characters of the worst shape found, under 3 ms for 255.
  */
 function head(text: string, max: number): { text: string; cut: boolean } {
   if (text.length <= max) return { text, cut: false };
@@ -164,10 +167,13 @@ function head(text: string, max: number): { text: string; cut: boolean } {
   return { text: /[\uD800-\uDBFF]$/.test(cutText) ? cutText.slice(0, -1) : cutText, cut: true };
 }
 
-/** At most `max` characters; `marker` ends the text when it was cut, here or before the rules (`cut`). */
+/**
+ * At most `max` characters; `marker` ends the text when it was cut, here or before the rules (`cut`). The cut never
+ * leaves half of a surrogate pair.
+ */
 function cap(text: string, max: number, marker: string, cut: boolean): string {
   if (!cut && text.length <= max) return text;
-  return text.slice(0, Math.max(0, max - marker.length)) + marker;
+  return cutWhole(text, max - marker.length) + marker;
 }
 
 /**
@@ -187,11 +193,17 @@ export function inertLine(text: string, max: number, keep: readonly string[] = [
   return cap(neutralise(oneLine(input.text), keep, options), max, '…', input.cut);
 }
 
-/** Markdown: user text inside a code fence the text cannot close, inert, at most `max` characters in all. */
+/** Longest backtick run kept in a block: a longer run is broken, so the fence never takes more than 2 × 16 characters. */
+const LONGEST_RUN = 15;
+
+/**
+ * Markdown: user text inside a code fence the text cannot close, inert, at most `max` characters in all (for any `max`
+ * of 52 or more: two fences of at most 16 backticks, `text`, two line breaks and the truncation marker).
+ */
 export function inertBlock(text: string, max: number, keep: readonly string[] = [], options: InertOptions = {}): string {
   if (!text) return '';
   const input = head(text, max);
-  const body = neutralise(input.text, keep, options);
+  const body = neutralise(input.text, keep, options).replace(new RegExp(`\`{${LONGEST_RUN}}(?=\`)`, 'g'), `$&${ZW}`);
   const longest = Math.max(0, ...(body.match(/`+/g) ?? []).map(r => r.length));
   const fence = '`'.repeat(Math.max(3, longest + 1));
   const room = max - (2 * fence.length + 'text'.length + 2);

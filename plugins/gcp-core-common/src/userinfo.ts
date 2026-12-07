@@ -14,9 +14,13 @@ const BREAK = /[\s"']/;
 /** Characters that end the user part. */
 const USER_END = /[\s"'@/:()]/;
 
-/** Index of the last `@` of `text[from, to)` followed by a host, or -1. */
+/**
+ * Index of the last `@` of `text[from, to)` followed by a host, or -1. The backward search stays inside the run (a
+ * search back to the start of the whole text would cost the distance to it for every run: quadratic time).
+ */
 function lastHostAt(text: string, from: number, to: number): number {
-  for (let at = to > from ? text.lastIndexOf('@', to - 1) : -1; at >= from; at = at > from ? text.lastIndexOf('@', at - 1) : -1) {
+  for (let at = to - 1; at >= from; at--) {
+    if (text[at] !== '@') continue;
     HOST.lastIndex = at + 1;
     if (HOST.test(text)) return at;
   }

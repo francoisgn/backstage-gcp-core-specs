@@ -93,8 +93,9 @@ for group reads.
     at call time too, and `GcpCoreService.http` sends the backend's Google token to `https://*.googleapis.com` only.
   - ITSM tickets and GitOps change requests: the fields a plugin sets itself (`plugin`, `action`, `projectId`,
     `actorEmail`, and the optional `projectId` of a change request) must have a strict format (kebab-case plugin id,
-    dotted action, Google Cloud project id, normalised e-mail); they are written as they are (a project id shaped
-    like an issue reference, such as `gh-12`, gets a zero-width space before its digits), and a value outside
+    dotted action, Google Cloud project id, normalised e-mail); they are written as they are (a project id or an e-mail with a
+    part shaped like an issue reference, a word then `-` and digits such as `gh-12` or the end of `my-project-001`,
+    gets a zero-width space before those digits), and a value outside
     the format is refused (`INVALID_REQUEST`: an ITSM result `failed`, a GitOps error). The e-mail format is the
     suite's one definition (`isValidEmail` of gcp-core-common), the one the identity resolver, the directory and
     notifications apply too, so a signed-in user is never refused here: a local part of up to 64 letters, digits and

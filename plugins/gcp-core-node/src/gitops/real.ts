@@ -4,7 +4,7 @@ import { createGcpHttpClient, GcpHttpClient } from '../auth/http';
 import { githubHeaders, githubRepo, gitlabHeaders, HttpSeams } from '../itsm/real';
 import { inertBlock, inertLine, inertText } from '../helpers/inertText';
 import { safeLink } from '../helpers/safeLink';
-import { keepable, trustedField } from '../helpers/trustedFields';
+import { keepable, trustedField, writtenValue } from '../helpers/trustedFields';
 import { planMutations } from './mutations';
 import type { GcpGitOpsProvider, GitOpsChangeRequestInput, GitOpsFileVersion } from './types';
 
@@ -52,7 +52,7 @@ function trusted(input: GitOpsChangeRequestInput): string[] {
  * carry it), then the requester as it is.
  */
 function describe(input: GitOpsChangeRequestInput, keep: string[]): string {
-  return `${inertBlock(input.description, 8000, keep, { trailers: true })}\n\nRequested by: ${input.actorEmail}`;
+  return `${inertBlock(input.description, 8000, keep, { trailers: true })}\n\nRequested by: ${writtenValue(input.actorEmail)}`;
 }
 
 /**
