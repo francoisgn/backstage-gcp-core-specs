@@ -17,6 +17,8 @@ import { collect } from './paginate';
 const databases = TestDatabases.create({ ids: ['POSTGRES_16'], disableDocker: true });
 const ids = databases.eachSupportedId();
 const describeDb = ids.length ? describe : describe.skip;
+// Creating a database on a shared cluster can take more than Jest's 5 s default under concurrent load.
+jest.setTimeout(30_000);
 
 describeDb('PostgreSQL helpers', () => {
   const [[id]] = ids.length ? ids : [['POSTGRES_16' as const]];
