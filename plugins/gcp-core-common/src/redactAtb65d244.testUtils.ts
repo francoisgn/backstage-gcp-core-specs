@@ -1,8 +1,9 @@
 /**
  * redactText as it was at commit b65d244 of this branch, kept for the old-versus-new tests (redactRegression.test.ts):
- * the file of that commit, verbatim, but for two changes: this comment, and the resource-name check, which is the
+ * the file of that commit, verbatim, but for three changes: this comment; the resource-name check, which is the
  * current one (the pattern of that commit backtracks exponentially, and it kept a few more words readable, so the
- * copy hides at least what the commit hid). Not part of the package.
+ * copy hides at least what the commit hid); and the output cap, a parameter (300 by default) so that the tests can
+ * tell a value hidden by a rule from one only cut off by the cap. Not part of the package.
  */
 import { isResourceName } from './resourceName';
 import { redactUserinfo } from './userinfo';
@@ -89,7 +90,7 @@ function cutWhole(text: string, max: number): string {
   return text.slice(0, end);
 }
 
-export function redactText(text: string): string {
+export function redactText(text: string, outputMax = OUTPUT_MAX): string {
   const input = head(String(text));
   let out = input.text;
   // The scheme is bounded (32 characters) so that a long run without `://` costs linear time.
@@ -117,7 +118,7 @@ export function redactText(text: string): string {
   // Opaque runs of 32+ characters, except Google resource names (`folders/<id>/projects/<project-id>`).
   out = out.replace(/(?<![<\w])[A-Za-z0-9_+/=-]{32,}/g, run => (isResourceName(run) ? run : R));
   out = out.replace(/(<redacted>)(\s*<redacted>)+/g, '$1');
-  return out.length > OUTPUT_MAX || input.cut ? `${cutWhole(out, OUTPUT_MAX)}…` : out;
+  return out.length > outputMax || input.cut ? `${cutWhole(out, outputMax)}…` : out;
 }
 
 /**

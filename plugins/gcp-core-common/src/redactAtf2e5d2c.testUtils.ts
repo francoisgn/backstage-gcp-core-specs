@@ -1,8 +1,9 @@
 /**
  * redactText as it was at commit f2e5d2c of this branch, kept for the old-versus-new tests (redactRegression.test.ts):
- * the file of that commit, verbatim, but for two changes: this comment, and the resource-name check, which is the
+ * the file of that commit, verbatim, but for three changes: this comment; the resource-name check, which is the
  * current one (the pattern of that commit backtracks exponentially, and it kept a few more words readable, so the
- * copy hides at least what the commit hid). Not part of the package.
+ * copy hides at least what the commit hid); and the output cap, a parameter (300 by default) so that the tests can
+ * tell a value hidden by a rule from one only cut off by the cap. Not part of the package.
  */
 import { isResourceName } from './resourceName';
 import { redactUserinfo } from './userinfo';
@@ -35,7 +36,7 @@ function head(text: string): { text: string; cut: boolean } {
   return { text: text.slice(0, end), cut: true };
 }
 
-export function redactText(text: string): string {
+export function redactText(text: string, outputMax = 300): string {
   const R = '<redacted>';
   const input = head(String(text));
   let out = input.text;
@@ -62,7 +63,7 @@ export function redactText(text: string): string {
   // Opaque runs of 32+ characters, except Google resource names (`folders/<id>/projects/<project-id>`).
   out = out.replace(/(?<![<\w])[A-Za-z0-9_+/=-]{32,}/g, run => (isResourceName(run) ? run : R));
   out = out.replace(/(<redacted>)(\s*<redacted>)+/g, '$1');
-  return out.length > 300 || input.cut ? `${out.slice(0, 300)}…` : out;
+  return out.length > outputMax || input.cut ? `${out.slice(0, outputMax)}…` : out;
 }
 
 /**

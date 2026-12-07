@@ -10,7 +10,9 @@ import { redactText as redactAtF2e } from './redactAtf2e5d2c.testUtils';
  */
 const S = 'Zq7xW';
 const shown = (redact: (t: string) => string, text: string) => redact(text).includes(S);
-const hiddenBefore = (text: string) => !shown(redactAtF2e, text) || !shown(redactAtB65, text);
+/** Hidden by a rule of an earlier version: its output is read whole, so a value only cut off by the cap does not count. */
+const hiddenBefore = (text: string) =>
+  !shown(t => redactAtF2e(t, Infinity), text) || !shown(t => redactAtB65(t, Infinity), text);
 const regressions = (texts: string[]) => texts.filter(t => shown(redactText, t) && hiddenBefore(t));
 
 const OUTER = ['auth', 'credentials', 'credential', 'session', 'secrets', 'secret', 'cookies', 'cookie', 'token', 'tokens',
@@ -51,10 +53,14 @@ const FLAGGED: Array<(f: string, s: string) => string> = [
   (f, s) => `${f} "${s}" ${S}`,
 ];
 
-/** Random texts: up to three `<prefix><key><separator>` pieces with short values between them, then the secret. */
-function randomTexts(count: number): string[] {
-  // mulberry32, seeded: the same texts on every run.
-  let seed = 41;
+/**
+ * Random texts: 1 to 7 `<prefix><key><separator>` pieces, each followed by a value: a short one, the secret, or a
+ * nested value of 0 to 20 inner pairs in a random style (compact or spaced JSON, form fields, words), the secret
+ * possibly inside it. The secret goes in one piece chosen at random, not only the last, and pieces may be separated
+ * by line ends or credential elements. Seeded (mulberry32): the same texts on every run.
+ */
+function randomTexts(count: number, seedStart = 41): string[] {
+  let seed = seedStart;
   const rnd = (k: number) => {
     seed = (seed + 0x6d2b79f5) | 0;
     let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
@@ -63,23 +69,41 @@ function randomTexts(count: number): string[] {
   };
   const pick = <T,>(a: readonly T[]) => a[rnd(a.length)];
   const keys = ['password', 'token', 'secret', 'api_key', 'auth', 'session', 'pin', 'sid', 'user', 'name', 'id', 'Bearer',
-    'Basic', 'cookie', 'authorization', 'x', 'data', 'credentials', 'pass', 'key', 'value'];
-  const seps = ['=', ': ', ':', ' = ', '=>', ' ', ', ', '":"', '": "', "': '", '\\":\\"', '=\n', '(', ' is ', '|'];
+    'Basic', 'cookie', 'authorization', 'x', 'data', 'credentials', 'pass', 'key', 'value', 'DB_PASSWORD', 'db_pw'];
+  const seps = ['=', ': ', ':', ' = ', '=>', ' ', ', ', '":"', '": "', "': '", '\\":\\"', '=\n', '(', ' is ', '|', ' -> ',
+    '%3D'];
   const pre = ['', '{', '{"', '"', '[', '(', "'", '{ ', '- ', '&', '?', ' ', '\n', '<', '--', 'x.', '$', '["', "['", ', "',
-    '; ', '\t', '{\\"'];
+    '; ', '\t', '{\\"', '<auth>', '<token>x; ', '<secret> ', '\r\n', ','];
   const mid = ['', ' ', '"', "'", '{', '{"', '[', '["', '(', 'b"', '\\"', '{ "', '[ ', 'Bearer ', 'Basic ', '!x ', '- ', '<',
-    '`', '“'];
+    '`', '“', 'Bearer\n', 'x.Bearer\n', '<b>', 'correct horse '];
   const post = ['', '"', "'", '}', '"}', ']', '")', ' ', '\n', ',', '"; ', '&x=1', '\\"}', '" }', ' }', '>', '`', '”',
-    ' x', '","'];
+    ' x', '","', ' staple"', 'pass:abc', '</auth>', '"}}'];
+  const short = ['a', 'bob', 'x1', '', '1', 'Bearer', 'v0'];
+  const innerKeys = ['DB_PASSWORD', 't0_pw', 'API_TOKEN', 'secret', 'user', 'id', 'password', 'token'];
+  /** A nested value of 0 to 20 inner pairs, the secret as the value of the last one when `withSecret`. */
+  const nested = (withSecret: boolean) => {
+    const style = rnd(4);
+    const n = rnd(21);
+    const pairs: string[] = [];
+    for (let k = 0; k < n; k++) pairs.push([`"${pick(innerKeys)}${k}":"v${k}"`, `"${pick(innerKeys)}${k}": "v${k}"`,
+      `${pick(innerKeys)}${k}=v${k}`, `${pick(innerKeys)}${k}: v${k}`][style]);
+    if (withSecret) pairs.push([`"password":"${pick(mid)}${S}${pick(post)}"`, `"password": "${pick(mid)}${S}"`,
+      `password=${pick(mid)}${S}`, `password: ${pick(mid)}${S}`][style]);
+    return style < 2 ? `{${pairs.join(',')}}` : pairs.join(style === 2 ? '&' : ' ');
+  };
   const texts: string[] = [];
   for (let n = 0; n < count; n++) {
-    const pieces = 1 + rnd(3);
+    const pieces = 1 + rnd(7);
+    const secretAt = rnd(pieces);
     let t = '';
     for (let j = 0; j < pieces; j++) {
       t += pick(pre) + pick(keys) + pick(seps);
-      if (j < pieces - 1) t += pick(mid) + pick(['a', 'bob', 'x1', '', '1']) + pick(post);
+      const isNested = rnd(4) === 0;
+      if (j === secretAt) t += isNested ? nested(true) : pick(mid) + S;
+      else t += isNested ? nested(false) : pick(mid) + pick(short);
+      t += pick(post);
     }
-    texts.push(t + pick(mid) + S + pick(post));
+    texts.push(t);
   }
   return texts;
 }
@@ -96,8 +120,11 @@ describe('redactText against its earlier versions (old versus new)', () => {
     expect(regressions(texts).slice(0, 10)).toEqual([]);
   });
 
-  it('random sequences of keys, separators and values', () => {
+  it('random sequences of keys, separators and values, the secret anywhere, nested values of 0 to 20 pairs', () => {
     const texts = randomTexts(60_000);
+    expect(texts.filter(t => t.includes(S)).length).toBe(texts.length);
+    // The output cap cuts at most a fifth of them: the comparison reaches the secret in the rest.
+    expect(texts.filter(t => redactText(t).endsWith('…')).length).toBeLessThan(texts.length / 5);
     expect(regressions(texts).slice(0, 10)).toEqual([]);
   });
 
