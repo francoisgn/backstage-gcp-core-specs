@@ -64,3 +64,40 @@ describe('logField: invisible and format characters, by class', () => {
     expect(Date.now() - started).toBeLessThan(1000);
   });
 });
+
+describe('logField: time bound on failing shapes (no rule of redactText backtracks)', () => {
+  const fill = (unit: string, n: number) => unit.repeat(Math.ceil(n / unit.length)).slice(0, n);
+  /** The failing shapes of gcp-core-common's redactTime.test.ts, one per rule, through logField. */
+  const FAILING_SHAPES: Array<[string, (n: number) => string]> = [
+    ['resource name, one character out of the class at the end', n => `aa/${fill('aaaa/', n - 4)}=`],
+    ['resource name after a credential key (the word of a prose pair)', n => `password aa/${fill('aaaa/', n - 15)}a.b`],
+    ['resource name after a flag', n => `--token aa/${fill('aaaa/', n - 14)}a.b`],
+    ['resource name, segments of every length', n => `a${fill('ab/aB1/a-_/abc/1/', n - 2)}=`],
+    ['URL scheme without ://', n => fill('a:/', n)],
+    ['credential header without a value end', n => `cookie${fill(' ', n - 7)}x`],
+    ['credential headers with an unclosed quote on every line', n => fill('cookie: "\n', n)],
+    ['credential key with spaces and no separator', n => `password${fill(' ', n - 9)}x`],
+    ['separators repeated', n => `password${fill(': ', n - 9)}x`],
+    ['backslashes before a quote', n => `password=${fill('\\', n - 10)}"`],
+    ['YAML tag without a value', n => `password: !${fill('a', (n - 11) >> 1)}${fill(' ', (n - 11) >> 1)}`],
+    ['calls before a quote', n => `password=${fill('a(', n - 10)}"`],
+    ['unclosed quotes', n => fill('password="', n)],
+    ['named field without a value', n => fill('name="password" ', n)],
+    ['element without an end', n => fill('<a b', n)],
+    ['prose separators', n => fill('password is ', n)],
+    ['trailing punctuation of a prose value', n => `password ${fill('.', n - 10)}a`],
+    ['scheme parameters without an end', n => `Bearer a=${fill(',a="', n - 9)}`],
+    ['JWT shape without its dots', n => fill('eyJ-', n)],
+    ['opaque run with symbols', n => fill('a+', n)],
+    ['userinfo without a host', n => fill('a:b@', n)],
+    ['words before a key', n => `${fill('a ', n - 10)}password=x`],
+  ];
+  it.each(FAILING_SHAPES)('%s, 120, 300 and 4096 characters', (_name, shape) => {
+    for (const n of [120, 300, 4096]) {
+      const text = shape(n);
+      const start = performance.now();
+      logField(text);
+      expect([n, performance.now() - start < 250]).toEqual([n, true]);
+    }
+  });
+});

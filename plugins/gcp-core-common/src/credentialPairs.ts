@@ -2,9 +2,13 @@
  * Credential pairs for redactText and redactValue (redact.ts): which key names a credential, and where its value is
  * in free text. Not exported from the package: redactText and redactValue are the interface.
  *
- * Every rule reads the text once from left to right (linear time); redactText also cuts its input before any rule.
+ * Every rule reads the text from left to right, each part of it a bounded number of times, and no pattern has a nested
+ * or ambiguous quantifier: linear time, also on a text that fails to match (redactTime.test.ts). redactText also cuts
+ * its input before any rule.
  * What is out of reach, on purpose, is listed in the comments of the rule it concerns.
  */
+
+import { isResourceName } from './resourceName';
 
 const R = '<redacted>';
 
@@ -302,11 +306,15 @@ const KEY_RUN = new RegExp(`${KC}+`, 'gu');
  * an arrow, a dash, `is`, `was`.
  */
 const WEAK_SEP = /(?:[ \t]*(?:->|→|=>|[|,—–])[ \t]*|[ \t]+(?:(?:-|is|was)[ \t]+)?)(?=\S)/uy;
+/** Punctuation that may close a sentence after a value (`password Zq7xW.`), read from the end of the word. */
+const TRAILING_PUNCTUATION = /[.,;:!?)\]}]/;
 /** A word written like a secret: letters and digits mixed, mixed case after the first letter, or a symbol inside. */
 function secretShaped(word: string): boolean {
-  const w = word.replace(/[.,;:!?)\]}]+$/u, '');
+  let end = word.length;
+  while (end > 0 && TRAILING_PUNCTUATION.test(word[end - 1])) end--;
+  const w = word.slice(0, end);
   if (CLOSERS[w.replace(/^\\+/, '')[0]] !== undefined) return true;
-  if (w.length < 4 || /^\d{4}-\d{2}-\d{2}/.test(w) || /^(?:[a-z][a-zA-Z]+\/[A-Za-z0-9_-]{1,63}\/?)+$/.test(w)) return false;
+  if (w.length < 4 || /^\d{4}-\d{2}-\d{2}/.test(w) || isResourceName(w)) return false;
   return (/\d/.test(w) && /\p{L}/u.test(w)) || /^.+\p{Lu}/u.test(w) && /\p{Ll}/u.test(w) || /[!@#$%^&*+=~|\\<>]/.test(w);
 }
 

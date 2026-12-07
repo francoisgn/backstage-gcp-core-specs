@@ -7,17 +7,21 @@
  * escaped values whole, bracketed keys, XML elements, named fields, flags and prose); known token shapes (Google OAuth `ya29.`, GitHub `gh*_`, GitLab `glpat-`, Slack
  * `xox*-`, JWT) and any opaque run of 32+ characters. The result is capped at 300 characters, never inside a surrogate pair.
  *
- * The input is cut to 4096 characters before any rule runs (every rule is linear, and the cut bounds what a caller can
- * make it read); the word the cut falls in is dropped whole, so no part of a secret cut there is left, and the result
- * then ends with `…`.
+ * The input is cut to 4096 characters before any rule runs; the word the cut falls in is dropped whole, so no part of
+ * a secret cut there is left, and the result then ends with `…`. No pattern has a nested or ambiguous quantifier, so
+ * none backtracks on a text that fails to match: each rule costs linear time, except two whose search may read the
+ * same part again, at most quadratic time in the cut input (a few milliseconds at 4096 characters): the token shapes,
+ * whose search may start again inside a run (`eyJ-eyJ-…`), and the credential headers, whose unclosed quoted value is
+ * read to the end of the text before the value is taken to the end of its line (`cookie: "` on every line).
+ * redactTime.test.ts holds a failing shape per rule, at 300 and 4096 characters, under a time bound.
  */
 import { isCredentialKey, redactCredentialPairs, redactSchemes } from './credentialPairs';
+import { isResourceName } from './resourceName';
 import { redactUserinfo } from './userinfo';
 
 const INPUT_MAX = 4096;
 const OUTPUT_MAX = 300;
 const R = '<redacted>';
-const RESOURCE_NAME = /^(?:[a-z][a-zA-Z]+\/[A-Za-z0-9_-]{1,63}\/?)+$/;
 
 /** The first INPUT_MAX characters, without the word the cut falls in (it may be part of a secret). */
 function head(text: string): { text: string; cut: boolean } {
@@ -59,7 +63,7 @@ export function redactText(text: string): string {
   out = out.replace(/\bxox[abprs]-[A-Za-z0-9-]{10,}/g, R);
   out = out.replace(/\beyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/g, R);
   // Opaque runs of 32+ characters, except Google resource names (`folders/<id>/projects/<project-id>`).
-  out = out.replace(/(?<![<\w])[A-Za-z0-9_+/=-]{32,}/g, run => (RESOURCE_NAME.test(run) ? run : R));
+  out = out.replace(/(?<![<\w])[A-Za-z0-9_+/=-]{32,}/g, run => (isResourceName(run) ? run : R));
   out = out.replace(/(<redacted>)(\s*<redacted>)+/g, '$1');
   return out.length > OUTPUT_MAX || input.cut ? `${cutWhole(out, OUTPUT_MAX)}…` : out;
 }
