@@ -136,7 +136,7 @@ function manyPairs(count: number, outer: string): string {
   return JSON.stringify({ [outer]: obj });
 }
 
-describe('a value being replaced that holds many pairs, a secret holding a key, elements', () => {
+describe('a value being replaced that holds many pairs, a secret holding a key, elements, line ends', () => {
   it('past the bound on inner values read again, the rest of the value stays hidden (fails closed)', () => {
     const texts: string[] = [];
     for (let count = 0; count <= 20; count++) {
@@ -171,6 +171,20 @@ describe('a value being replaced that holds many pairs, a secret holding a key, 
     `<password>pin=1 ${S}</password>`,
     `<secret>token: a b ${S} c</secret>`,
   ])('a pair inside a credential element keeps its value hidden: %j', text => {
+    expect(redactText(text)).not.toContain(S);
+  });
+
+  it.each([
+    `password x.Bearer\n${S}`,
+    `password Ab1:Bearer\n${S}`,
+    `token: Bearer\n${S}`,
+    `auth=Basic\n${S}`,
+    `token=Bearer\r\n ${S}`,
+    `--token Bearer\n${S}`,
+    `auth=t0_pw=1&token=Bearer\n${S}`,
+    `token: Bearer\n\n  ${S}`,
+    `${'token=a1 '.repeat(9)}`.replace(/^/, 'password="').concat(`" x=Bearer\n${S}`),
+  ])('a value that ends with a scheme word at a line end takes the credential on the next line: %j', text => {
     expect(redactText(text)).not.toContain(S);
   });
 });
