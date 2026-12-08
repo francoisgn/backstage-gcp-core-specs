@@ -246,13 +246,15 @@ function valueEnd(text: string, start: number): number {
  * End of a value that is the word `text[start, end)`: past the next word too when the value ends with a scheme word,
  * and so on while the word taken ends with one (`Basic x.Bearer abc`). The next word may be on a later line, as for
  * redactSchemes, whose search would no longer see the scheme word once the value is replaced (`token: Bearer` then
- * the credential on the next line). Each word is read once (linear time).
+ * the credential on the next line). The value is read without its trailing white space: an unclosed quoted value runs
+ * to the line end, blanks included (`sid='Bearer ` then the credential on the next line). Each word is read once
+ * (linear time).
  */
 function schemeValueEnd(text: string, start: number, end: number): number {
   const next = /\s+(\S+)/y;
   let from = start;
   let to = end;
-  while (to > from && SCHEME_WORD.test(text.slice(from, to))) {
+  while (to > from && SCHEME_WORD.test(text.slice(from, to).trimEnd())) {
     next.lastIndex = to;
     const word = next.exec(text);
     if (!word) break;

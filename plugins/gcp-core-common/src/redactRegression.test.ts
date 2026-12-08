@@ -255,6 +255,18 @@ describe('a value being replaced that holds many pairs, a secret holding a key, 
   });
 
   it.each([
+    `token\n'token \n${S}`,
+    `sid='Bearer \n${S}`,
+    `token: "Bearer \n${S}`,
+    `Token:"token \n${S}`,
+    `Bearer 'token \n${S}`,
+    `pw 'token \n${S}`,
+    `token: "Bearer \t \r\n${S}`,
+  ])('an unclosed quoted value that ends with a scheme word then blanks takes the credential on the next line: %j', text => {
+    expect(redactText(text)).not.toContain(S);
+  });
+
+  it.each([
     [`a%3Dpass:${S}`, 'a%3Dpass:<redacted>'],
     [`x%3Dpass=${S}`, 'x%3Dpass=<redacted>'],
     [`a&b%3Dtoken=${S}`, 'a&b%3Dtoken=<redacted>'],
