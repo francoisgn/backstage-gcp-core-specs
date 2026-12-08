@@ -348,9 +348,13 @@ function namedPairs(text: string): string {
  * An XML or HTML element named like a credential (`<password>…</password>`): its text is replaced, up to the next `<`
  * that does not open a replaced value. This rule runs after the pair rules, so that a pair inside the element keeps
  * its whole value hidden, also one that starts with `<` (`<auth>password: <x></auth>`); a value they replaced does not
- * end the text (`<password>pin=<redacted> x</password>`).
+ * end the text (`<password>pin=<redacted> x</password>`). In the opening tag, where the prose rule may have replaced
+ * an attribute (`<secret <redacted> name="db">`), a replaced value ends the tag: it may have taken the `>` (`<token bob>`
+ * becomes `<token <redacted>`), so what follows it is hidden as the element text, the attributes after it included. A
+ * replaced value does not open an element: the search starts only at another `<`, and an opening tag reads at most up
+ * to the next one (linear time).
  */
-const ELEMENT = new RegExp(`<(${KC}+)(?:\\s[^<>]*)?>((?:[^<]|${R})*)`, 'gu');
+const ELEMENT = new RegExp(`<(?!redacted>)(${KC}+)(?:\\s(?:[^<>]|${R})*?)?(?:>|(?<=${R}))((?:[^<]|${R})*)`, 'gu');
 
 function elements(text: string): string {
   return text.replace(ELEMENT, (all, name: string, body: string) =>

@@ -42,6 +42,8 @@ const FAILING_SHAPES: Array<[string, (n: number) => string]> = [
   ['keys after encoded separators', n => fill('a%3D', n)],
   ['scheme credentials that end with a scheme word', n => fill('Bearer "Bearer\n', n)],
   ['pairs inside credential elements', n => fill('<pass>pin=1 ', n)],
+  ['opening tags that hold replaced values, without an end', n => `<a ${fill('pw Ab1 ', n - 3)}`],
+  ['credential opening tags that hold replaced values, repeated', n => fill('<pw pw Ab1 x ', n)],
 ];
 
 describe('redactText: no rule backtracks on a failing shape', () => {

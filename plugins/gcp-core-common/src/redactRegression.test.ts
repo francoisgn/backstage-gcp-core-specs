@@ -210,6 +210,37 @@ describe('a value being replaced that holds many pairs, a secret holding a key, 
   });
 
   it.each([
+    `<secret id="1" name="db">${S}</secret>`,
+    `<Password Type="PasswordText" Id="p-1">${S}</Password>`,
+    `<token expires="1" scope="read write">${S}</token>`,
+    `<password note="a b">${S}</password>`,
+    `<password note='a b'>${S}</password>`,
+    `<password type="text" >${S}</password>`,
+    `<clientSecret env="prod" rotated="no">${S}</clientSecret>`,
+    `<password a="1" b="2">\n  ${S}\n</password>`,
+    `<api-key enabled="true" name="ci">${S}</api-key>`,
+    `<password class="x">a1</password> and <password class="y z">${S}</password>`,
+    `<password type="text" >pin=1 ${S}</password>`,
+    // The replaced attribute took the `>` of the tag.
+    `<token bob> ${S}`,
+    `<authorization ret> ${S}`,
+    `<authorization ret> ${S}[Basic=e`,
+    `<Bearer th>[ ${S}>`,
+    `<pin n=>[ ${S}`,
+    `<auth '>'${S}`,
+  ])('a credential element whose opening tag holds a replaced value keeps its text hidden: %j', text => {
+    expect(redactText(text)).not.toContain(S);
+  });
+
+  it.each([
+    [`<secret id="1" name="db">${S}</secret>`, '<secret <redacted></secret>'],
+    [`<password type="text" >${S}</password> next`, '<password <redacted></password> next'],
+    [`<token bob> ${S}`, '<token <redacted>'],
+  ])('a replaced value ends the opening tag, what follows it is hidden: %j becomes %j', (text, expected) => {
+    expect(redactText(text)).toBe(expected);
+  });
+
+  it.each([
     `password x.Bearer\n${S}`,
     `password Ab1:Bearer\n${S}`,
     `token: Bearer\n${S}`,
