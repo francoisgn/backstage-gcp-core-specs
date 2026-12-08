@@ -2,9 +2,11 @@
  * Credential pairs for redactText and redactValue (redact.ts): which key names a credential, and where its value is
  * in free text. Not exported from the package: redactText and redactValue are the interface.
  *
- * Every rule reads the text from left to right, each part of it a bounded number of times, and no pattern has a nested
- * or ambiguous quantifier: linear time, also on a text that fails to match (redactTime.test.ts). redactText also cuts
- * its input before any rule.
+ * No pattern has a nested or ambiguous quantifier, and every rule reads the text from left to right, each part of it a
+ * bounded number of times, except two: the prose pairs (weakPairs), whose candidate value after a key and `,` may be
+ * read again for every such key, and the key check (isCredentialKey), whose trailing-number pattern may start again at
+ * every digit of a long run. Both are at most quadratic; redact.ts gives their measured cost. redactText cuts its input
+ * before any rule (redactTime.test.ts holds a failing shape per rule).
  * What is out of reach, on purpose, is listed in the comments of the rule it concerns.
  */
 

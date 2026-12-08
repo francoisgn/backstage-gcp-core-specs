@@ -19,7 +19,7 @@
  *   field redacted;
  * - the key check (credentialPairs.ts, isCredentialKey): the trailing number is stripped from the end of the key with
  *   a pattern that may start again at every digit of a long run followed by another character (`111…1a`): about
- *   10 to 15 milliseconds at 4096 characters.
+ *   15 to 35 milliseconds at 4096 characters.
  * redactValue does not cut an object key before the key check: there the last cost grows with the square of the key
  * length (about 0.6 s at 30,000 characters, 7 s at 100,000). Keys come from the code that calls it (toErrorBody reads
  * the details a plugin sets); a caller that passes an object read from outside should bound its keys.
