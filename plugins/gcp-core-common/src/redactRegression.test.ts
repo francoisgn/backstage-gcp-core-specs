@@ -1,9 +1,12 @@
+import { isCredentialKey } from './credentialPairs';
 import { redactText } from './index';
+import { redactText as redactAt7358 } from './redactAt7358ea4.testUtils';
 import { redactText as redactAtB65 } from './redactAtb65d244.testUtils';
 import { redactText as redactAtF2e } from './redactAtf2e5d2c.testUtils';
 
 /**
- * Old versus new: no value that redactText hid at an earlier commit of this branch (f2e5d2c, b65d244) is shown now.
+ * Old versus new: no value that redactText hid at an earlier commit of this branch (f2e5d2c, b65d244, 7358ea4) is
+ * shown now.
  * The texts are generated: credential values that hold another pair (nested JSON with or without a space after the
  * separator, Python and Go prints, YAML), flags whose value is an authentication scheme word, and random sequences of
  * keys, separators and value shapes (seeded, so a failure is reproducible).
@@ -12,8 +15,24 @@ const S = 'Zq7xW';
 const shown = (redact: (t: string) => string, text: string) => redact(text).includes(S);
 /** Hidden by a rule of an earlier version: its output is read whole, so a value only cut off by the cap does not count. */
 const hiddenBefore = (text: string) =>
-  !shown(t => redactAtF2e(t, Infinity), text) || !shown(t => redactAtB65(t, Infinity), text);
+  !shown(t => redactAtF2e(t, Infinity), text) ||
+  !shown(t => redactAtB65(t, Infinity), text) ||
+  (!deferredSince7358(text) && !shown(t => redactAt7358(t, Infinity), text));
 const regressions = (texts: string[]) => texts.filter(t => shown(redactText, t) && hiddenBefore(t));
+
+/**
+ * The two classes that 7358ea4 hid and this branch shows since round 4, deferred to #46 with the operator's agreement:
+ * a text that holds a credential element, and a scheme word at a line end with a credential key on the next line.
+ * They are left out of the comparison with 7358ea4 only; f2e5d2c and b65d244 are compared on every text.
+ */
+const SCHEME_AT_LINE_END =
+  /(?:bearer|basic|token|negotiate|digest|ntlm|oauth|apikey|sharedkey(?:lite)?|hawk|dpop|gnap|privatetoken|ssws|scram-sha-(?:1|256)|aws4-hmac-sha256)[ \t"'`]*\r?\n\s*([^\r\n]*)/giu;
+const hasCredentialKey = (line: string) => line.split(/[^\p{L}\p{N}_-]+/u).some(isCredentialKey);
+function deferredSince7358(text: string): boolean {
+  for (const m of text.matchAll(/<([\p{L}\p{N}_-]+)[\s>]/gu)) if (isCredentialKey(m[1])) return true;
+  for (const m of text.matchAll(SCHEME_AT_LINE_END)) if (hasCredentialKey(m[1])) return true;
+  return false;
+}
 
 const OUTER = ['auth', 'credentials', 'credential', 'session', 'secrets', 'secret', 'cookies', 'cookie', 'token', 'tokens',
   'basic', 'oauth', 'password', 'creds', 'apiKey', 'authorization', 'sig', 'signature', 'user', 'config'];
@@ -125,6 +144,8 @@ describe('redactText against its earlier versions (old versus new)', () => {
     expect(texts.filter(t => t.includes(S)).length).toBe(texts.length);
     // The output cap cuts at most a fifth of them: the comparison reaches the secret in the rest.
     expect(texts.filter(t => redactText(t).endsWith('…')).length).toBeLessThan(texts.length / 5);
+    // The classes deferred since 7358ea4 leave most texts in the comparison with it.
+    expect(texts.filter(t => !deferredSince7358(t)).length).toBeGreaterThan(texts.length / 2);
     expect(regressions(texts).slice(0, 10)).toEqual([]);
   });
 
