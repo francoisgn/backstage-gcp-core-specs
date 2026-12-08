@@ -61,3 +61,5 @@ gcp-project-id  plugins/gcp-core-node/src/itsm/real.test.ts  demo-gh-123  # synt
 gcp-project-id  plugins/gcp-core-node/src/gitops/real.test.ts  my-proj-123  # synthetic project id holding a configured reference prefix (test of gcpCore.referencePrefixes in user text)
 url-host  plugins/gcp-core-common/src/credentialPairs.ts  www.unicode.org  # Unicode confusables data (UTS #39) cited by the look-alike letter map
 url-host  plugins/gcp-core-common/src/credentialPairs.ts  www.iana.org  # IANA HTTP Authentication Scheme Registry cited by the scheme rule
+url-host  plugins/gcp-core-common/src/redactAt7358ea4.testUtils.ts  www.unicode.org  # verbatim test copy of credentialPairs.ts at 7358ea4: same citation (UTS #39)
+url-host  plugins/gcp-core-common/src/redactAt7358ea4.testUtils.ts  www.iana.org  # verbatim test copy of credentialPairs.ts at 7358ea4: same citation (IANA auth scheme registry)
