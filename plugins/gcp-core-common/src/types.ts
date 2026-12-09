@@ -109,10 +109,20 @@ export interface NotificationMessage {
   severity?: 'normal' | 'high' | 'critical';
 }
 
+/**
+ * Why a notification was `skipped` (SUITE.md §4 notify): `shadow` = held back by the shadow write boundary;
+ * `no-recipient` = live, but nobody could be reached (no address passed the e-mail check, no catalog user);
+ * `log-only` = the `log` mode, which never delivers. A consumer reads a missing or unknown value as "no reason given"
+ * (an older gcp-core or a provider override), so new values can be added without breaking it.
+ */
+export type NotificationSkipReason = 'shadow' | 'no-recipient' | 'log-only';
+
 /** Outcome of a notification send, per provider. */
 export interface NotificationResult {
   status: 'sent' | 'skipped' | 'failed';
   provider: string;
+  /** Only with `skipped`: why nothing was delivered. Optional: providers written before it leave it out. */
+  reason?: NotificationSkipReason;
   error?: string;
   /** Recipients that could not be reached by this provider (e.g. no catalog user); a count, never the addresses. */
   unmatchedRecipients?: number;
