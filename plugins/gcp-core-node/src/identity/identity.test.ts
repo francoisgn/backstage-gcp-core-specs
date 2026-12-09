@@ -39,6 +39,15 @@ describe('createUserIdentityResolver', () => {
     expect(userInfo.getUserInfo).toHaveBeenCalledTimes(1);
   });
 
+  // #40 item 1: the resolver applies the suite's e-mail format, not a mere `@` check.
+  it.each(['jane doe@example.com', 'jane@example', '[x](//evil.example)@example.com'])(
+    'does not resolve a user whose catalog e-mail has an @ but not the suite format (%j)',
+    async email => {
+      const { resolver } = setup({ 'user:default/jane': { spec: { profile: { email } } } });
+      await expect(resolver.resolve(mockCredentials.user('user:default/jane'))).rejects.toMatchObject({ code: 'UNAUTHENTICATED' });
+    },
+  );
+
   it('rejects a user without e-mail and a non-user principal', async () => {
     const { resolver } = setup({ 'user:default/jane': { spec: {} } });
     await expect(resolver.resolve(mockCredentials.user('user:default/jane'))).rejects.toMatchObject({ code: 'UNAUTHENTICATED' });

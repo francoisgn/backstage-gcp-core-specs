@@ -27,6 +27,8 @@ describe('normalizeEmail', () => {
     'dev@example.xn--zckzah',
     'dev@xn--bcher-kva.example',
     `${'a'.repeat(64)}@example.com`,
+    `a@${'b'.repeat(63)}.com`,
+    `a@example.xn--${'c'.repeat(59)}`,
   ])('accepts %j', value => {
     expect(isValidEmail(value)).toBe(true);
   });
@@ -51,6 +53,8 @@ describe('normalizeEmail', () => {
     'a@-sub.example.com',
     'a@sub-.example.com',
     'a@example.xn--',
+    // #40 item 10: a DNS label is at most 63 characters (RFC 1035 §2.3.4), first and last included.
+    `a@${'b'.repeat(64)}.com`,
     `${'a'.repeat(65)}@example.com`,
     `a@${'b'.repeat(63)}.${'c'.repeat(63)}.${'d'.repeat(63)}.${'e'.repeat(57)}.com`,
     '"a b"@example.com',

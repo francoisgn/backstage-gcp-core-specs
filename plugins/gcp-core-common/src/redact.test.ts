@@ -580,3 +580,21 @@ describe('credential pairs, round 2: the rest of the class', () => {
     },
   );
 });
+
+// #40 items 7 to 9: each of these key names hides its value on its own, in text and in a value (the same key rule).
+describe('credential key names that no other name covers', () => {
+  it.each([
+    ['sas', 'sas'],
+    ['SAS', 'SAS'],
+    ['blobsas', 'sas glued to a word before it'],
+    ['sakey', 'sa + key'],
+    ['signature', 'signature'],
+    ['request_signature', 'signature as the last word'],
+    ['credential', 'credential, singular'],
+    ['credentials', 'credentials, plural'],
+    ['awscredential', 'credential glued to a word before it'],
+  ])('%s (%s)', key => {
+    expect(redactText(`${key}=Zq7xW1`)).toBe(`${key}=<redacted>`);
+    expect(redactValue({ [key]: 'Zq7xW1' })).toEqual({ [key]: '<redacted>' });
+  });
+});
