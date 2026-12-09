@@ -37,6 +37,14 @@ describe('credential pair rules on long input, without the cut of redactText (ev
     ['credential values that hold credential pairs', '{"password": '.repeat(N / 13)],
     ['quoted credential values that hold credential pairs', 'password="token='.repeat(N / 16)],
     ['escaped credential values that hold credential pairs', 'auth=\\"secret=\\"x '.repeat(N / 18)],
+    ['keys followed by a comment', 'password: # '.repeat(N / 12)],
+    ['keys whose value is a scheme word', 'token = '.repeat(N / 8)],
+    ['encoded quotes', 'password=&quot;x '.repeat(N / 17)],
+    ['YAML blocks', 'pw:\n  - x\n'.repeat(N / 10)],
+    ['JSON named fields', '{"name":"password",'.repeat(N / 19)],
+    ['credential element openers glued to values', 'pw=x<secret>'.repeat(N / 12)],
+    ['user flags', '-u a:b '.repeat(N / 7)],
+    ['brackets left open', 'pw=[{('.repeat(N / 6)],
   ])('%s: 500,000 characters', (_name, text) => {
     expect(timed(() => redactSchemes(redactCredentialPairs(text)))).toBeLessThan(2000);
   });

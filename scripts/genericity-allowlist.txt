@@ -10,6 +10,9 @@ url-host  *  backstage.io  # Backstage official documentation
 url-host  *  docs.github.com  # GitHub official documentation
 url-host  *  yarnpkg.com  # Yarn official documentation (git protocol, configuration)
 url-host  *  www.postgresql.org  # PostgreSQL official documentation (advisory locks)
+url-host  plugins/gcp-core-common/src/credentialPairs.ts  docs.aws.amazon.com  # AWS signature version 2 specification, cited by the redaction scheme rule
+url-host  plugins/gcp-core-common/src/credentialPairs.ts  datatracker.ietf.org  # IETF draft of OAuth 2.0 MAC tokens, cited by the redaction scheme rule
+url-host  plugins/gcp-core-common/src/credentialPairs.ts  docs.splunk.com  # Splunk HTTP Event Collector authorization, cited by the redaction scheme rule
 url-host  *  developer.hashicorp.com  # Terraform official documentation (JSON syntax of tfvars)
 url-host  *  owasp.org  # OWASP CSV injection guidance
 url-host  *  www.rfc-editor.org  # IETF RFCs (CSV, reserved domains)
