@@ -27,7 +27,9 @@ a fix is a new commit that consumers pin.
 ## Vulnerabilities in dependencies
 
 The weekly Trivy scan of `harness.yml` (`security` job) is the regular CVE check; `bash scripts/local-check.sh` in
-full mode runs `yarn npm audit` as a second opinion (INCOMPLETE when the registry is unreachable). `@backstage/*`
+full mode runs `yarn npm audit` as a second opinion (INCOMPLETE when the registry is unreachable): every workspace,
+development dependencies included, every advisory from low up, minus the dated exceptions of suite rule G5
+(`scripts/yarn-audit.sh`, `docs/DECISIONS.md` › `deps.audit`). `@backstage/*`
 packages move with `yarn backstage-cli versions:bump` only. A finding is tracked in a `type: security` issue that gives
 the advisory id and the package only.
 
