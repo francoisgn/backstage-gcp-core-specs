@@ -106,9 +106,16 @@ for group reads.
     suite's one definition (`isValidEmail` of gcp-core-common), the one the identity resolver, the directory and
     notifications apply too, so a signed-in user is never refused here: a local part of up to 64 letters, digits and
     `.` `_` `%` `+` `'` `-` that starts and ends with a letter, a digit or `_`; a domain of DNS labels; a top-level
-    domain of letters or in its `xn--` form; at most 254 characters. A user whose catalog e-mail is outside it is
-    not resolved (`UNAUTHENTICATED`), and such an address is ignored as a directory manager or a notification
-    recipient. The requester's text
+    domain of letters or in its `xn--` form; at most 254 characters. A local part that starts or ends with `.`, `-`,
+    `'`, `+` or `%` (`john-@example.com`, `-john@example.com`) is outside it, although RFC 5322 allows all but the
+    `.`: the `@` must follow a word character so that it cannot open a forge mention, and a leading sign reads as
+    Markdown or a forge sigil. A user whose catalog e-mail is outside the format is not resolved (`UNAUTHENTICATED`,
+    "the signed-in user's catalog e-mail is outside the suite's e-mail format", distinct from "no e-mail in the
+    catalog"), and such an address is ignored as a group e-mail, a directory user or manager, or a notification
+    recipient; each ignored address is logged once as a warning (`gcp-core: an e-mail outside the suite's e-mail
+    format was ignored`, fields `source` and `email`), so search the backend log for it when someone cannot sign in
+    or a message did not arrive. `isValidEmail` checks a value once normalised (`' A@Example.com'` passes): a plugin
+    keeps `normalizeEmail(value)`, or checks a value it stores as typed with `isCanonicalEmail`. The requester's text
     (summary, details, title, description, commit message) is cut to its length cap, then neutralised so that no
     forge or tracker acts on it; those trusted values and ISO dates inside it stay intact. No line of a change request
     title, description or commit message reads as a git trailer, since a merge commit can carry it (a title such as

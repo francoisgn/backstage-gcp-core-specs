@@ -1,6 +1,7 @@
-import type { AuthService, BackstageCredentials, UserInfoService } from '@backstage/backend-plugin-api';
+import type { AuthService, BackstageCredentials, LoggerService, UserInfoService } from '@backstage/backend-plugin-api';
 import type { CatalogService } from '@backstage/plugin-catalog-node';
 import { GcpCoreError, isValidEmail, normalizeEmail } from '@gcp-backstage/backstage-plugin-gcp-core-common';
+import { createRefusedEmailLog } from '../helpers/refusedEmails';
 
 /** Who is calling, as the suite's resolvers need it (SUITE §5 "Identity": the lowercased e-mail is the key). */
 export interface SuiteUserIdentity {
@@ -24,7 +25,9 @@ export interface UserIdentityResolver {
  * Resolves the signed-in user with `coreServices.userInfo` (https://backstage.io/docs/backend-system/core-services/user-info)
  * and the catalog (`catalogServiceRef`, https://backstage.io/docs/features/software-catalog/) for the e-mails of
  * the user and group entities (`spec.profile.email`, https://backstage.io/docs/features/software-catalog/descriptor-format#kind-user).
- * Answers are cached for `ttlSeconds` (default 60).
+ * Answers are cached for `ttlSeconds` (default 60). A user whose catalog e-mail is outside the suite's format
+ * (`isValidEmail`) is refused with its own message, distinct from "no e-mail"; a group e-mail outside it is dropped.
+ * Either address is logged once through `logger` (a warning, the address through `logField`).
  */
 export function createUserIdentityResolver(options: {
   userInfo: UserInfoService;
@@ -32,10 +35,13 @@ export function createUserIdentityResolver(options: {
   auth: Pick<AuthService, 'getOwnServiceCredentials'>;
   ttlSeconds?: number;
   now?: () => number;
+  /** Where an e-mail outside the suite's format is reported (once per address); optional. */
+  logger?: Pick<LoggerService, 'warn'>;
 }): UserIdentityResolver {
   const ttl = (options.ttlSeconds ?? 60) * 1000;
   const now = options.now ?? Date.now;
   const cache = new Map<string, { expires: number; value: Promise<SuiteUserIdentity> }>();
+  const refused = createRefusedEmailLog('identity', options.logger);
 
   const load = async (credentials: BackstageCredentials): Promise<SuiteUserIdentity> => {
     const info = await options.userInfo.getUserInfo(credentials);
@@ -46,17 +52,30 @@ export function createUserIdentityResolver(options: {
       { entityRefs: refs, fields: ['kind', 'metadata.name', 'metadata.namespace', 'spec.profile.email'] },
       { credentials: await options.auth.getOwnServiceCredentials() },
     );
-    const emailOf = (i: number) => {
+    // The e-mail of entity i, normalised: `absent` when there is none (or a blank one), `refused` when it is outside
+    // the suite's format (logged once).
+    const emailOf = (i: number): string | 'absent' | 'refused' => {
       const raw = (items[i]?.spec as any)?.profile?.email;
-      return typeof raw === 'string' && isValidEmail(raw.trim()) ? normalizeEmail(raw) : undefined;
+      if (typeof raw !== 'string' || raw.trim() === '') return 'absent';
+      const email = normalizeEmail(raw);
+      if (isValidEmail(email)) return email;
+      refused(raw);
+      return 'refused';
     };
     const email = emailOf(0);
-    if (!email) {
+    if (email === 'absent') {
       throw new GcpCoreError('UNAUTHENTICATED', 'The signed-in user has no e-mail in the catalog (spec.profile.email)', {
         userEntityRef: userRef,
       });
     }
-    const groupEmails = [...new Set(refs.slice(1).map((_, i) => emailOf(i + 1)).filter((e): e is string => !!e))].sort();
+    if (email === 'refused') {
+      throw new GcpCoreError(
+        'UNAUTHENTICATED',
+        "The signed-in user's catalog e-mail (spec.profile.email) is outside the suite's e-mail format",
+        { userEntityRef: userRef },
+      );
+    }
+    const groupEmails = [...new Set(refs.slice(1).map((_, i) => emailOf(i + 1)).filter(e => e !== 'absent' && e !== 'refused'))].sort();
     return {
       email,
       userEntityRef: userRef,

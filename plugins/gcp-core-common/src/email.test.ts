@@ -1,4 +1,4 @@
-import { normalizeEmail, isValidEmail } from './email';
+import { isCanonicalEmail, isValidEmail, normalizeEmail } from './email';
 
 describe('normalizeEmail', () => {
   it('trims and lowercases (the identity key of the suite)', () => {
@@ -59,4 +59,24 @@ describe('normalizeEmail', () => {
   ])('refuses %j', value => {
     expect(isValidEmail(value)).toBe(false);
   });
+});
+
+// #42: `isValidEmail` checks the value once normalised (a format check on what a user typed); `isCanonicalEmail` says
+// the value can be used as it is (already the identity key: no blank, no IAM prefix, no capital).
+describe('isValidEmail and isCanonicalEmail', () => {
+  it('isValidEmail is "valid once normalised": un-normalised input passes, the caller normalises before use', () => {
+    expect(isValidEmail(' A@Example.com\n')).toBe(true);
+    expect(isValidEmail('user:a@example.com')).toBe(true);
+  });
+
+  it.each(['a@example.com', "o'brien@example.com", 'jane.doe+ops2@sub.example.com'])('isCanonicalEmail accepts %j', value => {
+    expect(isCanonicalEmail(value)).toBe(true);
+  });
+
+  it.each([' a@example.com', 'a@example.com\n', 'A@example.com', 'a@Example.com', 'user:a@example.com', 'a-@example.com', '', 42 as unknown as string])(
+    'isCanonicalEmail refuses %j',
+    value => {
+      expect(isCanonicalEmail(value)).toBe(false);
+    },
+  );
 });

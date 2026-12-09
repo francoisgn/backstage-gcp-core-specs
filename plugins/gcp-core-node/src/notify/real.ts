@@ -1,8 +1,10 @@
 import { stringifyEntityRef } from '@backstage/catalog-model';
 import type { Config } from '@backstage/config';
 import { createTransport } from 'nodemailer';
+import type { LoggerService } from '@backstage/backend-plugin-api';
 import { GcpCoreError, isValidEmail, normalizeEmail, NotificationMessage, NotificationResult } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 import type { CatalogUser } from '../directory/real';
+import { createRefusedEmailLog } from '../helpers/refusedEmails';
 import { safeLink } from '../helpers/safeLink';
 import type { TelemetryRecorder } from '../helpers/telemetry';
 import type { NotificationProvider } from './index';
@@ -16,8 +18,24 @@ export interface SmtpTransport {
 const linkOf = (m: NotificationMessage) => safeLink(m.link);
 const withLink = (m: NotificationMessage) => (linkOf(m) ? `${m.text}\n\n${linkOf(m)}` : m.text);
 
-/** Trimmed, lowercased, deduplicated, valid e-mails only. */
-const recipients = (list: string[]) => [...new Set(list.map(e => normalizeEmail(e)).filter(e => isValidEmail(e)))];
+/**
+ * Trimmed, lowercased, deduplicated, valid e-mails only; an address outside the suite's format is dropped and logged
+ * once through `logger` (createRefusedEmailLog).
+ */
+const recipientsWith = (logger?: Pick<LoggerService, 'warn'>) => {
+  const refused = createRefusedEmailLog('notifications', logger);
+  return (list: string[]) =>
+    [
+      ...new Set(
+        list.flatMap(raw => {
+          const e = normalizeEmail(String(raw));
+          if (isValidEmail(e)) return [e];
+          refused(raw);
+          return [];
+        }),
+      ),
+    ];
+};
 
 /**
  * Builds the nodemailer SMTP transport from `gcpCore.notifications.smtp` (decision #29). Option names from
@@ -48,7 +66,14 @@ export function createSmtpTransportFromConfig(smtp: Config | undefined): SmtpTra
  * `smtp`: sends through nodemailer, built from configuration or injected (`overrides.smtpTransport`). Never throws:
  * a delivery failure is `failed` with a fixed reason (the SMTP server's text may quote addresses).
  */
-export function createSmtpNotificationProvider(options: { transport: SmtpTransport; from: string; telemetry?: TelemetryRecorder }): NotificationProvider {
+export function createSmtpNotificationProvider(options: {
+  transport: SmtpTransport;
+  from: string;
+  telemetry?: TelemetryRecorder;
+  /** Where a recipient outside the suite's e-mail format is reported (once per address); optional. */
+  logger?: Pick<LoggerService, 'warn'>;
+}): NotificationProvider {
+  const recipients = recipientsWith(options.logger);
   if (!options.from) throw new GcpCoreError('CONFIG_INVALID', 'gcpCore.notifications.smtp.from is required');
   return {
     id: 'smtp',
@@ -94,7 +119,10 @@ export interface BackstageNotificationSink {
 export function createBackstageNotificationProvider(options: {
   sink: () => BackstageNotificationSink | undefined;
   users: { findUsersByEmail(emails: string[]): Promise<CatalogUser[]> };
+  /** Where a recipient outside the suite's e-mail format is reported (once per address); optional. */
+  logger?: Pick<LoggerService, 'warn'>;
 }): NotificationProvider {
+  const recipients = recipientsWith(options.logger);
   return {
     id: 'backstage-notifications',
     async send(message): Promise<NotificationResult> {

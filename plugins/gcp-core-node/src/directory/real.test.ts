@@ -233,3 +233,35 @@ describe('catalog directory', () => {
     await expect(d.getAccount('alice@example.com')).rejects.toThrow('catalog down');
   });
 });
+
+// #39: an address the directory ignores because it is outside the suite's format is logged once (redacted).
+describe('directory: e-mails outside the suite format', () => {
+  it('catalog: a User entity whose e-mail is outside the format is ignored and logged once', async () => {
+    const logger = { warn: jest.fn() };
+    const d = createCatalogDirectoryProvider(
+      { findUsersByEmail: async () => [{ metadata: { name: 'john' }, spec: { profile: { email: 'John-@example.com' } } }] },
+      { logger },
+    );
+    expect(await d.getAccount('john-@example.com')).toBeUndefined();
+    expect(await d.getAccount('john-@example.com')).toBeUndefined();
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringMatching(/outside the suite's e-mail format/), { source: 'directory', email: 'John-@example.com' });
+  });
+
+  it('http: a manager e-mail outside the format is dropped and logged once', async () => {
+    const logger = { warn: jest.fn() };
+    const { fetch } = hr(url => (url.pathname.startsWith('/people/') ? { status: 200, json: { name: 'Alice', mgr: 'carol+@example.com' } } : { status: 404 }));
+    const d = createHttpDirectoryProvider({
+      url: 'https://hr.example.com/people/{email}',
+      authType: 'bearer',
+      token: 't',
+      fields: { managerEmail: 'mgr' },
+      fetch,
+      logger,
+    });
+    expect((await d.getAccount('alice@example.com'))!.managerEmail).toBeUndefined();
+    await d.getAccount('alice@example.com');
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    expect(logger.warn).toHaveBeenCalledWith(expect.any(String), { source: 'directory', email: 'carol+@example.com' });
+  });
+});

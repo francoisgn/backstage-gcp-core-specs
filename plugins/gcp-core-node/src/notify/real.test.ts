@@ -107,3 +107,29 @@ describe('notification links', () => {
   });
 });
 
+
+// #39: a recipient dropped because it is outside the suite's format is logged once (redacted), never silently.
+describe('notifications: recipients outside the suite format', () => {
+  it('smtp: the address is dropped and logged once, blank entries are not logged', async () => {
+    const logger = { warn: jest.fn() };
+    const sent: any[] = [];
+    const p = createSmtpNotificationProvider({ transport: { sendMail: async m => sent.push(m) }, from: 'b@example.com', logger });
+    await p.send({ ...msg, to: ['alice@example.com', 'john-@example.com', ' '], cc: [] });
+    await p.send({ ...msg, to: ['alice@example.com', 'John-@example.com'], cc: [] });
+    expect(sent[0].to).toEqual(['alice@example.com']);
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringMatching(/outside the suite's e-mail format/), { source: 'notifications', email: 'john-@example.com' });
+  });
+
+  it('backstage-notifications: the address is dropped and logged once', async () => {
+    const logger = { warn: jest.fn() };
+    const p = createBackstageNotificationProvider({
+      sink: () => ({ send: async () => undefined }),
+      users: { findUsersByEmail: async () => [{ metadata: { name: 'alice' }, spec: { profile: { email: 'alice@example.com' } } }] },
+      logger,
+    });
+    await p.send({ ...msg, to: ['alice@example.com', 'x+@example.com'], cc: ['x+@example.com'] });
+    expect(logger.warn).toHaveBeenCalledTimes(1);
+    expect(logger.warn).toHaveBeenCalledWith(expect.any(String), { source: 'notifications', email: 'x+@example.com' });
+  });
+});
