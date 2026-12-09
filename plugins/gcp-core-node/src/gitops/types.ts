@@ -1,0 +1,68 @@
+import type {
+  GitOpsChangeRequestRef,
+  GitOpsChangeResult,
+  PipelineStatus,
+} from '@gcp-backstage/backstage-plugin-gcp-core-common';
+
+/**
+ * A deterministic change of one file (spec §3.3). `apply` receives the current content (undefined when the file
+ * does not exist) and returns the new content, `null` to delete the file, or the same string for no change. It
+ * must be pure: same input, same output.
+ */
+export interface FileMutation {
+  path: string;
+  apply(current: string | undefined): string | null;
+}
+
+/** What a plugin asks for: one branch, one commit of all mutations, one change request. */
+export interface GitOpsChangeRequestInput {
+  /** `group/project` (GitLab) or `owner/repo` (GitHub). */
+  repository: string;
+  /** Target branch; default: the provider's `defaultBranch`. */
+  baseBranch?: string;
+  /** Branch to create; must not exist. */
+  branch: string;
+  title: string;
+  description: string;
+  commitMessage?: string;
+  mutations: FileMutation[];
+  labels?: string[];
+  /**
+   * Lowercased e-mail of the requester, written in the description and the audit, never as a commit author. Written
+   * byte for byte, except a part a forge reads as a reference (helpers/trustedFields, writtenValue); a value outside
+   * the strict e-mail format of helpers/trustedFields is refused (INVALID_REQUEST).
+   */
+  actorEmail: string;
+  /**
+   * Optional project id the change is about: checked like `actorEmail`, then left intact where it appears in the
+   * title, commit message and description (user text around it is neutralised). Without it, a project id in the
+   * title is treated as user text.
+   */
+  projectId?: string;
+}
+
+/** A file read with its version. */
+export interface GitOpsFileVersion {
+  content: string;
+  /** Full SHA of the last commit that changed the file. */
+  commitSha: string;
+}
+
+/**
+ * GitOps engine shared by plugins that change IaC instead of clicking (spec §3.3): branch, commit, MR/PR, pipeline
+ * status. Implementations go through the shadow-write boundary: in shadow mode they read and plan, never write.
+ */
+export interface GcpGitOpsProvider {
+  readonly id: string;
+  /** File content at `ref` (default branch when omitted), undefined when absent. */
+  readFile(repository: string, path: string, ref?: string): Promise<string | undefined>;
+  /**
+   * File content plus the SHA of the last commit that changed it at `ref` (a stable version for caches and catalogs),
+   * undefined when absent. GitLab: `last_commit_id` of the Repository files API; GitHub: the first commit of
+   * `GET /repos/{owner}/{repo}/commits?path=…&sha=…`.
+   */
+  readFileVersion(repository: string, path: string, ref?: string): Promise<GitOpsFileVersion | undefined>;
+  openChangeRequest(input: GitOpsChangeRequestInput): Promise<GitOpsChangeResult>;
+  getChangeRequestState(ref: GitOpsChangeRequestRef): Promise<'open' | 'merged' | 'closed'>;
+  getPipelineStatus(ref: GitOpsChangeRequestRef): Promise<PipelineStatus>;
+}

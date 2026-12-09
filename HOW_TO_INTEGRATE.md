@@ -1,0 +1,160 @@
+# How to integrate gcp-core into your Backstage
+
+**For the person or the coding agent installing gcp-core in a company's Backstage.** You install, you do not change
+gcp-core: anything that does not fit is reported upstream first (step 7). gcp-core is usually installed because a
+plugin of the suite (`gca-license-manager`, `looker-core-admin`, `gcp-spend-protection`, `gcp-api-allowlist`) needs it;
+that plugin's own `HOW_TO_INTEGRATE.md` links here for the shared part.
+
+Each step lists what to **stop and ask** the operator. Never guess a project id, a folder, a service account, a group
+address or a permission; never put a credential in a file, a PR or a log.
+
+## 0. Prerequisites
+
+- Backstage on the **New Backend System** (`createBackend` in `packages/backend/src/index.ts`), release 1.57 or
+  compatible (`backstage.json` of this repository gives the release it is built against), Node 24 or 26, PostgreSQL.
+- Until npm publication: Yarn 4 in the adopter repository, which consumes the packages as git dependencies (step 3).
+
+## 1. Inspect
+
+Collect, without changing anything:
+
+| What | Where to look | Stop and ask if |
+|---|---|---|
+| Backstage release and backend system | `backstage.json`, `packages/backend/src/index.ts` | The backend is the legacy system (`createServiceBuilder`, `createRouter` wiring) |
+| How users and groups reach the catalog, and whether user entities carry `spec.profile.email` | catalog providers in `app-config.yaml` | Users have no e-mail in the catalog (the suite's identity key, SUITE.md §5) |
+| The GCP perimeter: organization, folders or projects the suite may see | the operator, the IaC of the landing zone | Nobody can name the perimeter: `scopeFolders` / `scopeProjects` must not stay empty in production by default |
+| Who may configure a project: IAM roles, Cloud Identity group naming, catalog ownership | IAM policies, group naming convention, catalog annotations `gcp.cloud.google.com/project-id` | The rule is not written anywhere (an access rule is a decision of the operator) |
+| The backend identity and how it authenticates (WIF, attached service account) | deployment manifests | The backend uses a JSON key: stop, gcp-core supports ADC only |
+| ITSM (Jira Data Center or Cloud, GitLab, GitHub, webhook) and Git hosting for GitOps | the operator | Required by the suite plugin you install but no service account token can be provided |
+
+## 2. Configure
+
+Copy the `gcpCore` block of [`templates/app-config.example.yaml`](templates/app-config.example.yaml) into the
+adopter's `app-config.production.yaml` (GitOps). Keep `shadowMode: true` for the first period. Set every `mode`
+explicitly: in production a missing mode stops the backend at start (ADR 0005). Secrets go in environment variables.
+
+Choosing `accessResolver.mode` (one, or several in `composite`: a project gets the highest level any of them gives):
+
+| Mode | Levels come from | Needs |
+|---|---|---|
+| `gcp-iam` | IAM bindings of the user and their groups on projects, ancestor folders and the organization (`gcpIam.readRoles`, `configureRoles`; `platformAdminGroups` = `admin` everywhere; conditional bindings are ignored) | `gcpIam.searchScope`, Cloud Asset viewer and browser on it |
+| `cloud-identity-group` | Group naming (`groupPattern.configurePattern` / `readPattern`, `{project}` = project id) and explicit `groupPattern.mappings` (projects or folders) | browser on the scope; Cloud Identity group reads when `expandGroups` is true |
+| `backstage-catalog` | `spec.owner` of entities of `catalog.kinds` (default `Resource`) annotated `gcp.cloud.google.com/project-id` (several ids: comma-separated) gets `catalog.ownerLevel` (default `read`); others get `catalog.othersLevel` (default `none`); ids outside the inventory are ignored. Whoever can register an entity of these kinds can claim a project: allow those kinds only from trusted locations (catalog rules) | catalog ownership kept up to date, catalog rules restricting the kinds |
+
+Group membership is proven by Cloud Identity only. The e-mails of the user's catalog Group entities count only with
+`accessResolver.trustCatalogGroups: true`; set it only if nobody but your organization sync can create or edit
+Group entities (catalog rules), typically together with `expandGroups: false`.
+
+With `clients.mode: google` the project inventory is read from Resource Manager (`inventory.*`); a project the
+backend identity cannot see is never listed.
+
+Stop and ask: the perimeter (`scopeFolders`, `scopeProjects`), the access rule (`accessResolver`), the quota project.
+
+## 3. Install the packages
+
+Until npm publication (D5), in the adopter's backend and app packages, and the **same spec in the root
+`resolutions`** for every gcp-core package used, directly or transitively (ADR 0004):
+
+```json
+"@gcp-backstage/backstage-plugin-gcp-core-node": "git+https://github.com/gcp-backstage-plugins/backstage-gcp-core.git#workspace=@gcp-backstage/backstage-plugin-gcp-core-node&commit=<sha>"
+```
+
+Use the commit pinned by the suite plugin you install, or the latest commit of `master`.
+
+## 4. Grant read-only IAM
+
+Apply [`templates/terraform/`](templates/terraform/main.tf) (variables: backend service account, quota project,
+organization or folders) through the adopter's IaC, with the CI templates of [`templates/ci/`](templates/ci/README.md)
+(GitLab or GitHub, keyless). Every permission and why: [`docs/iam-permissions.md`](docs/iam-permissions.md).
+
+Stop and ask: who applies IAM changes (the person installing usually cannot), and the Cloud Identity admin setting
+for group reads.
+
+## 5. Wire
+
+- Backend: [`templates/backend-wiring.ts`](templates/backend-wiring.ts). The service needs no registration; add the
+  optional `gcp-core-backend` plugin if a suite plugin uses the shared project picker. Replace a part (internal CMDB
+  resolver, in-house ITSM) with `gcpCoreServiceFactory({ overrides })`, never by forking (ADR 0003).
+- Integrations, each chosen by its `mode` (example: [`templates/app-config.example.yaml`](templates/app-config.example.yaml)):
+  - Call telemetry: every outbound call of gcp-core is recorded (target, operation, origin, duration, outcome; no
+    payload) in memory with the 10-day retention, purged every 6 hours. To keep it in PostgreSQL, pass
+    `overrides.telemetry: createDatabaseTelemetryRecorder({ knex, table: '<prefix>_call_telemetry' })`.
+  - Audit of gcp-core's own writes (ITSM ticket, notification, GitOps change request; SUITE.md §5): every write
+    and every shadow skip goes through `shadowWrite()`, and is audited only when you pass an audit log as
+    `overrides.audit`. The service lives in the root context and has no plugin database, so without it these writes
+    are logged but not audited, and the backend warns at start (`no overrides.audit`). Pass any `AuditLog`: the
+    PostgreSQL one is `createDatabaseAuditLog({ knex, table: 'gcp_core_audit_log' })`, after
+    `ensureAuditLogTable(knex, 'gcp_core_audit_log')`, on a Knex instance your backend owns (for example built with
+    the `knex` package from `backend.database`), or your own adapter to a SIEM. The row's `details.outcome` is what
+    the provider did: `executed`, `failed` (with `details.error`), `skipped`, `no_change` or `shadow_skip`. An audit
+    failure never makes an ITSM hook or a notification throw: the result carries the warning `audit row not stored`.
+  - Every configured URL must be `https://` without credentials (`http://localhost` is accepted outside
+    production); redirects are never followed, so configure the final URL. The shared client refuses any other URL
+    at call time too, and `GcpCoreService.http` sends the backend's Google token to `https://*.googleapis.com` only.
+  - ITSM tickets and GitOps change requests: the fields a plugin sets itself (`plugin`, `action`, `projectId`,
+    `actorEmail`, and the optional `projectId` of a change request) must have a strict format (kebab-case plugin id,
+    dotted action, Google Cloud project id, normalised e-mail); they are written byte for byte (project ids such as
+    `name-123456` or `my-project-001`, and e-mails such as `ops-12@example.com`, can be copied and searched from the
+    ticket), except where a forge reads a reference without any configuration: a zero-width space goes after a sigil
+    (`a%12@…`, GitLab's milestone `%`) and before the digits of a `gh-<digits>` or `gl-<digits>` word anywhere in the
+    value, as a word (not right after a letter or digit: `my-gh-12` is broken, `high-12` is not). If your tracker or
+    forge links other keys (a Jira project key, a GitHub or GitLab custom autolink prefix), list them in
+    `gcpCore.referencePrefixes` (`[PROJ, TICKET-]`, default `[]`): the digits after each prefix standing as a word,
+    any case, get the same break (`PROJ`: `my-proj-12`, not `myproj-12`); `*` breaks every digit run after a hyphen (then `name-123456` or `my-project-001` is no
+    longer byte for byte in tickets: an exact search or a copy into `gcloud --project` fails). A value outside
+    the format is refused (`INVALID_REQUEST`: an ITSM result `failed`, a GitOps error). The e-mail format is the
+    suite's one definition (`isValidEmail` of gcp-core-common), the one the identity resolver, the directory and
+    notifications apply too, so a signed-in user is never refused here: a local part of up to 64 letters, digits and
+    `.` `_` `%` `+` `'` `-` that starts and ends with a letter, a digit or `_`; a domain of DNS labels; a top-level
+    domain of letters or in its `xn--` form; at most 254 characters. A user whose catalog e-mail is outside it is
+    not resolved (`UNAUTHENTICATED`), and such an address is ignored as a directory manager or a notification
+    recipient. The requester's text
+    (summary, details, title, description, commit message) is cut to its length cap, then neutralised so that no
+    forge or tracker acts on it; those trusted values and ISO dates inside it stay intact. No line of a change request
+    title, description or commit message reads as a git trailer, since a merge commit can carry it (a title such as
+    `feat: x` gets a zero-width space before it); ticket text keeps its `key: value` lines.
+  - ITSM `webhook`: a JSON `POST` of the event with a `timestamp`; with `itsm.webhook.secret`, the headers
+    `X-Gcp-Core-Timestamp` (Unix seconds) and `X-Gcp-Core-Signature: sha256=<hex HMAC-SHA256 of "<timestamp>.<body>">`.
+    The receiver recomputes the signature over the raw body and rejects an old timestamp. In shadow mode no ticket
+    is created by a real ITSM mode (the call returns `skipped`).
+  - Notifications `smtp`: gcp-core builds a nodemailer transport from `gcpCore.notifications.smtp` (`host`, `port`,
+    `secure`, `username`, `password`, `from`). STARTTLS is required unless `secure: true` (implicit TLS) or
+    `requireTls: false` (a plain internal relay, stated explicitly). A missing `host` or `from` stops the backend at
+    start. To use another transport, pass it as `gcpCoreServiceFactory({ overrides: { smtpTransport } })`.
+  - Notifications `backstage-notifications`: install the Backstage notifications backend; gcp-core's default service
+    factory picks up `notificationService` by itself (no module needed). Notifications are sent with the
+    credentials of the first plugin that injects gcp-core. Recipients are matched to catalog users by
+    `spec.profile.email`; e-mails without a user are counted in `unmatchedRecipients`. With your own service
+    factory, call `attachGcpCoreNotificationService(gcpCore, notificationService)` from a module. **Trust:** this
+    mode, like the `catalog` directory, believes the catalog: whoever can register a `User` entity carrying someone's
+    e-mail would receive that person's notifications (and be that person for the directory). gcp-core refuses an
+    e-mail claimed by several entities (it reaches nobody and the directory says `unknown`), but it cannot tell the
+    only claimant from an impostor: allow `User` entities only from your organization sync (catalog rules,
+    `catalog.rules`), as for `trustCatalogGroups`, or use `smtp`.
+  - Directory `http`: a URL template with `{email}`, bearer, header or OAuth2 client-credentials auth, `fields`
+    (dotted paths) and an optional `managerLookup`; `catalog` reads `User` entities. The status at `fields.active`
+    is `active` when it is in `activeValues` (default `true`, `active`, `ACTIVE`, `1`), `inactive` when it is in
+    `inactiveValues` (default `false`, `inactive`, `INACTIVE`, `0`), and `unknown` otherwise: only a value you list
+    can make a person purgeable, so list your directory's leaver values (e.g. `terminated`) in `inactiveValues`.
+    Before this version an unlisted value was `inactive` when `inactiveValues` was absent. The account exposes it as
+    `activity` (`active` / `inactive` / `unknown`; the former boolean `active` was replaced by it): gate purges on
+    `isConfirmedInactive`.
+- Frontend: [`templates/frontend-wiring.tsx`](templates/frontend-wiring.tsx) registers the API of the project picker
+  (new frontend system, and the legacy system variant).
+
+## 6. Verify
+
+1. `GET /api/gcp-core/v1/health` returns `status: ok`, `shadowMode: true` and the modes you configured (no
+   `simulated` left by mistake).
+2. Signed in as a known user, `GET /api/gcp-core/v1/projects/mine` lists the projects you expect at the expected
+   level, and none outside the perimeter. Check one user per access source.
+3. The backend logs show `gcp-core ready` with the modes, and no warning about simulated defaults.
+4. No token or directory payload appears in the logs.
+
+## 7. Report upstream
+
+Upstream first (SUITE.md §7): anything you had to work around — a missing configuration key, a hard-coded value, a
+wrong step in this playbook, a permission that was not enough — is reported in
+[gcp-backstage-plugins/backstage-gcp-core](https://github.com/gcp-backstage-plugins/backstage-gcp-core/issues/new/choose)
+(Fork change, bug or feature form) **before** any local patch, public-safe (no company name, project id, host or
+secret). A local patch without an upstream issue is a defect of the integration.

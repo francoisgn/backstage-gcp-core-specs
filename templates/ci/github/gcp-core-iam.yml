@@ -1,0 +1,41 @@
+# Terraform plan/apply of the gcp-core read-only IAM (templates/terraform/), keyless.
+# google-github-actions/auth with Workload Identity Federation:
+# https://github.com/google-github-actions/auth#preferred-direct-workload-identity-federation
+# The WIF provider's attribute condition must bind this repository and the protected branch
+# (assertion.repository == "<owner>/<repo>" && assertion.ref == "refs/heads/<default-branch>").
+# Pin each action by the full SHA of the release you reviewed (replace <sha>).
+name: gcp-core IAM
+on:
+  pull_request:
+    paths: ['infra/gcp-core-iam/**']
+  push:
+    branches: [main]
+    paths: ['infra/gcp-core-iam/**']
+permissions: {}
+concurrency:
+  group: gcp-core-iam
+  cancel-in-progress: false
+jobs:
+  terraform:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      id-token: write
+    defaults:
+      run:
+        working-directory: infra/gcp-core-iam
+    steps:
+      - uses: actions/checkout@<sha> # v4 or later
+        with:
+          persist-credentials: false
+      - uses: google-github-actions/auth@<sha> # v2 or later
+        with:
+          workload_identity_provider: ${{ vars.GCP_WIF_PROVIDER }}
+          service_account: ${{ vars.GCP_TERRAFORM_SA }}
+      - uses: hashicorp/setup-terraform@<sha> # v3 or later
+      - run: terraform init -input=false
+      - if: github.event_name == 'pull_request'
+        run: terraform plan -input=false -lock-timeout=60s
+      - if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: terraform apply -input=false -auto-approve -lock-timeout=60s

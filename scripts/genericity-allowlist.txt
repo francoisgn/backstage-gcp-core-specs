@@ -1,0 +1,65 @@
+# Genericity guard allow-list (scripts/genericity-check.py, docs/DECISIONS.md repo.genericity).
+# One exception per line: `rule-id  path-glob  exact-text  # reason`. The glob uses fnmatch (`*` also matches `/`);
+# exact-text is the matched text as the check prints it (the host for url-host). Every entry needs a reason, and an
+# entry that matches nothing fails the check (no stale exception). Reviewed like code: a new entry is a decision.
+#
+# Official documentation hosts, cited as sources (AGENTS.md: "cite the official documentation").
+url-host  *  docs.cloud.google.com  # Google Cloud official documentation
+url-host  *  developers.google.com  # Google identity and OAuth official documentation
+url-host  *  backstage.io  # Backstage official documentation
+url-host  *  docs.github.com  # GitHub official documentation
+url-host  *  yarnpkg.com  # Yarn official documentation (git protocol, configuration)
+url-host  *  www.postgresql.org  # PostgreSQL official documentation (advisory locks)
+url-host  *  developer.hashicorp.com  # Terraform official documentation (JSON syntax of tfvars)
+url-host  *  owasp.org  # OWASP CSV injection guidance
+url-host  *  www.rfc-editor.org  # IETF RFCs (CSV, reserved domains)
+url-host  *  github.com/googleapis  # google-auth-library-nodejs README, the official Node ADC client
+url-host  .coderabbit.yaml  docs.coderabbit.ai  # CodeRabbit configuration reference cited by its configuration file
+# This project's upstream, its harness and the suite (issue forms, badges, links, git dependency specs).
+url-host  *  github.com/francoisgn  # the Belayline harness and the former names of the suite repositories (redirects)
+url-host  *  github.com/gcp-backstage-plugins  # the organization of the suite: this repository and its sibling plugins (transferred 2026-12-06)
+url-host  *  buymeacoffee.com  # the maintainer's sponsorship link required by SUITE §9 (README badge)
+# Google API service endpoints: fixed product facts, not adopter values.
+url-host  *  www.googleapis.com  # OAuth scope identifier .../auth/cloud-platform, a documented constant
+url-host  plugins/*  cloudresourcemanager.googleapis.com  # Resource Manager service name in Cloud Asset full resource names
+url-host  plugins/*  serviceusage.googleapis.com  # Service Usage API endpoint
+url-host  plugins/*  cloudidentity.googleapis.com  # Cloud Identity Groups API endpoint, a documented constant
+url-host  plugins/*  cloudasset.googleapis.com  # Cloud Asset Inventory API endpoint, a documented constant
+url-host  plugins/*  bigquery.googleapis.com  # BigQuery API endpoint, a documented constant
+url-host  plugins/gcp-core-node/src/auth/adc.test.ts  cloud.google.com  # verbatim google-auth-library NO_ADC_FOUND message under test
+gcp-project-id  *  search  # Resource Manager method name in projects/search (URL path of the official reference)
+gcp-project-id  plugins/*  demo-payments-dev  # simulated project of the default fixture (projects/simulated.ts)
+url-host  plugins/*  storage.googleapis.com  # Cloud Storage service name in a Cloud Asset fixture
+# Synthetic fixtures of the simulators and tests (deterministic demo data, no adopter value).
+gcp-project-id  plugins/*  demo-search-dev  # simulated project of the default fixture (projects/simulated.ts)
+gcp-project-id  plugins/*  demo-project-1  # synthetic project id in a contract test
+gcp-project-id  plugins/*  demo-a  # synthetic project id in a component test
+gcp-project-id  docs/spec/gcp-core-spec.md  folders  # prose "scopeFolders" example of the spec, not a project id
+email  .github/workflows/harness-sync.yml  41898282+github-actions[bot]@users.noreply.github.com  # GitHub Actions bot identity used by the vendored harness workflow
+url-host  CODE_OF_CONDUCT.md  www.contributor-covenant.org  # the Contributor Covenant, the code of conduct adopted
+url-host  LICENSE  www.apache.org  # the Apache License 2.0 text itself
+url-host  *  docs.gitlab.com  # GitLab official documentation
+url-host  *  github.com/google-github-actions  # official Google GitHub Actions (auth) documentation and source
+url-host  *  api.github.com  # GitHub REST API endpoint (public default of github.com), a product fact
+url-host  *  iam.googleapis.com  # IAM / Workload Identity Federation audience, a documented constant
+url-host  *  sts.googleapis.com  # Security Token Service endpoint of Workload Identity Federation, a documented constant
+url-host  *  iamcredentials.googleapis.com  # IAM Service Account Credentials endpoint, a documented constant
+url-host  README.md  img.shields.io  # badge service of the README header (README standard, SUITE §9)
+url-host  *  cheatsheetseries.owasp.org  # OWASP Logging Cheat Sheet cited by the redaction helper
+url-host  *  developer.atlassian.com  # Jira REST API official documentation
+url-host  *  confluence.atlassian.com  # Atlassian official documentation (Jira personal access tokens)
+url-host  *  nodemailer.com  # nodemailer official documentation (transport interface used by smtp mode)
+url-host  docs/suite/brand/_build/fonts/OFL-Roboto.txt  github.com/googlefonts  # upstream of the Roboto font, required by its OFL 1.1 licence text
+url-host  docs/suite/brand/_build/fonts/OFL-Roboto.txt  scripts.sil.org  # SIL Open Font License URL, part of the verbatim licence text
+url-host  plugins/gcp-core-node/src/service/service.test.ts  evilgoogleapis.com  # look-alike host the shared Google client must refuse (credential host restriction test)
+email  plugins/gcp-core-common/src/email.test.ts  dev@example.xn  # e-mail format test: a top-level domain in its xn-- form (xn--zckzah, an IANA IDN test TLD), no real address
+email  plugins/gcp-core-common/src/email.test.ts  a@example.xn  # e-mail format test: an empty xn-- top-level domain is refused, no real address
+email  plugins/gcp-core-node/src/helpers/trustedFields.test.ts  dev@example.xn  # e-mail format test: a top-level domain in its xn-- form (xn--zckzah, an IANA IDN test TLD), no real address
+gcp-project-id  plugins/gcp-core-node/src/itsm/real.test.ts  gh-123456  # synthetic project id shaped like an issue reference (test of the reference rule)
+gcp-project-id  plugins/gcp-core-node/src/gitops/real.test.ts  gl-123456  # synthetic project id shaped like an issue reference (test of the reference rule)
+gcp-project-id  plugins/gcp-core-node/src/itsm/real.test.ts  demo-gh-123  # synthetic project id holding a gh-<digits> word (test of the default reference rule)
+gcp-project-id  plugins/gcp-core-node/src/gitops/real.test.ts  my-proj-123  # synthetic project id holding a configured reference prefix (test of gcpCore.referencePrefixes in user text)
+url-host  plugins/gcp-core-common/src/credentialPairs.ts  www.unicode.org  # Unicode confusables data (UTS #39) cited by the look-alike letter map
+url-host  plugins/gcp-core-common/src/credentialPairs.ts  www.iana.org  # IANA HTTP Authentication Scheme Registry cited by the scheme rule
+url-host  plugins/gcp-core-common/src/redactAt7358ea4.testUtils.ts  www.unicode.org  # verbatim test copy of credentialPairs.ts at 7358ea4: same citation (UTS #39)
+url-host  plugins/gcp-core-common/src/redactAt7358ea4.testUtils.ts  www.iana.org  # verbatim test copy of credentialPairs.ts at 7358ea4: same citation (IANA auth scheme registry)

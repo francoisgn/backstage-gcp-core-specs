@@ -1,0 +1,48 @@
+{
+  "name": "@gcp-backstage/backstage-plugin-gcp-core-common",
+  "version": "0.1.0",
+  "description": "Isomorphic contracts of the gcp-core foundation of the GCP plugin suite for Backstage: project access types, directory and ITSM DTOs, permissions, error codes, CSV sanitizer.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/gcp-backstage-plugins/backstage-gcp-core",
+    "directory": "plugins/gcp-core-common"
+  },
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "publishConfig": {
+    "access": "public",
+    "main": "dist/index.cjs.js",
+    "types": "dist/index.d.ts",
+    "module": "dist/index.esm.js"
+  },
+  "backstage": {
+    "role": "common-library",
+    "pluginId": "gcp-core",
+    "pluginPackages": [
+      "@gcp-backstage/backstage-plugin-gcp-core-backend",
+      "@gcp-backstage/backstage-plugin-gcp-core-common",
+      "@gcp-backstage/backstage-plugin-gcp-core-node",
+      "@gcp-backstage/backstage-plugin-gcp-core-react"
+    ]
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "backstage-cli package build",
+    "lint": "backstage-cli package lint",
+    "test": "backstage-cli package test",
+    "clean": "backstage-cli package clean",
+    "prepack": "node ../../scripts/prepack-git.cjs",
+    "postpack": "backstage-cli package postpack"
+  },
+  "dependencies": {
+    "@backstage/plugin-permission-common": "^0.9.13",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@backstage/cli": "^0.36.8"
+  },
+  "sideEffects": false
+}

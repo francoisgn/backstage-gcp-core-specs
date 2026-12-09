@@ -1,0 +1,123 @@
+# gcp-core configuration (schema: plugins/gcp-core-node/config.d.ts). Placeholders only: replace every <...> value in
+# YOUR Backstage repository (GitOps), never in this one. Secrets come from environment variables (${VAR}).
+# Without a gcpCore block every dependency is simulated (local development). In production (NODE_ENV=production)
+# every `mode`/`provider` below must be set explicitly.
+gcpCore:
+  # Default true: external writes (group changes, API toggles, tickets, MRs/PRs) are skipped, logged and audited as
+  # shadow_skip. Set false only after a shadow period you have reviewed.
+  shadowMode: true
+  # Project billed for API quota (x-goog-user-project header). The backend identity needs
+  # serviceusage.services.use on it (docs/iam-permissions.md).
+  quotaProject: <quota-project-id>
+  # Perimeter: only these projects and the projects under these folders are ever listed or touched.
+  scopeProjects: []
+  scopeFolders: [] # e.g. ["folders/<folder-id>"]
+  clients:
+    mode: google # google (Application Default Credentials) | simulated
+    bigQuery:
+      # Safety cap per query (bytes billed, decimal string); a query above it fails without charge.
+      maximumBytesBilled: "100000000000"
+  # Project inventory: Resource Manager v3 in google mode (roles/browser on the scope), the fixture when simulated.
+  inventory:
+    projectQuery: state:ACTIVE
+    environmentLabel: env # project label read as the environment
+    cacheTtlSeconds: 900
+  accessResolver:
+    mode: composite # gcp-iam | cloud-identity-group | backstage-catalog | composite | simulated
+    compositeOf: [gcp-iam, backstage-catalog]
+    cacheTtlSeconds: 300 # 0 disables the cache
+    # Only Cloud Identity proves group membership. true also trusts catalog Group e-mails: only if users cannot edit Groups.
+    trustCatalogGroups: false
+    gcpIam:
+      # Cloud Asset Inventory search scope: organizations/<org-id> or folders/<folder-id>
+      searchScope: organizations/<org-id>
+      readRoles: [roles/viewer, roles/browser]
+      configureRoles: [roles/editor, roles/serviceusage.serviceUsageAdmin]
+      platformAdminGroups: [gcp-platform-admins@example.com]
+      expandGroups: true # read the user's groups transitively from Cloud Identity
+    groupPattern: # used by the cloud-identity-group mode
+      enabled: false # false switches the naming patterns off; mappings still apply
+      configurePattern: gcp-{project}-admins@example.com
+      readPattern: gcp-{project}-viewers@example.com
+      mappings:
+        - group: payments-leads@example.com
+          level: configure # read | configure | admin
+          projects: [<project-id>]
+          folders: [folders/<folder-id>]
+      expandGroups: true
+    catalog:
+      annotation: gcp.cloud.google.com/project-id
+      kinds: [Resource] # only kinds that trusted locations provide: whoever registers one can claim a project
+      ownerLevel: read # default read; configure or admin only when you set it
+      othersLevel: none # none | read
+    simulated:
+      adminPrincipals: [platform-admins@example.com]
+      everyoneReads: true
+  # Tracker keys and autolink prefixes your tickets and change requests link (e.g. [PROJ, TICKET-]); the digits after
+  # them inside a project id or an e-mail get a zero-width space, when the prefix stands as a word (PROJ breaks
+  # my-proj-12, not myproj-12). Default []: only GitHub/GitLab's own forms (gh-12, gl-12 as a word, sigils) are
+  # broken; project ids such as name-123456 or high-123456 stay byte for byte. `*` breaks every digit run after a
+  # hyphen (project ids no longer copy byte for byte).
+  referencePrefixes: []
+  itsm:
+    mode: log # jira-dc | jira-cloud | gitlab-issue | github-issue | webhook | log | simulated
+    jira:
+      baseUrl: https://jira.example.com
+      projectKey: <JIRA_PROJECT_KEY>
+      issueType: Change
+      authType: bearer # bearer (Data Center personal access token) | basic (Cloud: e-mail + API token)
+      email: ${JIRA_EMAIL}
+      token: ${JIRA_API_TOKEN}
+      labels: [gcp-change]
+      # transitionId: '31' # optional workflow transition after creation
+    gitlab:
+      baseUrl: https://gitlab.example.com
+      project: <group>/<project>
+      token: ${GITLAB_ITSM_TOKEN}
+      labels: [gcp-change]
+    github:
+      apiBaseUrl: https://api.github.com
+      repository: <owner>/<repo>
+      token: ${GITHUB_ITSM_TOKEN}
+      labels: [gcp-change]
+    webhook:
+      url: https://hooks.example.com/gcp-changes
+      secret: ${ITSM_WEBHOOK_SECRET}
+  gitops:
+    provider: gitlab # gitlab | github | simulated
+    baseUrl: https://gitlab.example.com
+    token: ${GITOPS_TOKEN}
+    defaultBranch: main
+  directory:
+    mode: catalog # catalog | http | simulated
+    http:
+      url: https://directory.example.com/api/people/{email}
+      authType: oauth2-client-credentials # bearer | header | oauth2-client-credentials
+      headerName: X-Api-Key
+      token: ${DIRECTORY_TOKEN}
+      tokenUrl: https://login.example.com/oauth2/token
+      clientId: ${DIRECTORY_CLIENT_ID}
+      clientSecret: ${DIRECTORY_CLIENT_SECRET} # sent form-encoded in HTTP Basic (RFC 6749 §2.3.1): test a secret with + / = against your IdP
+      scope: directory.read
+      fields: # dotted paths in the response
+        active: employment.status
+        activeValues: [active]
+        inactiveValues: [terminated, suspended] # default [false, inactive, INACTIVE, 0]; a value in neither list is unknown, never inactive
+        displayName: name
+        managerEmail: manager.email
+        attributes:
+          costCenter: org.costCenter
+      # managerLookup: # when the response carries a manager id instead of an e-mail
+      #   idField: manager.id
+      #   url: https://directory.example.com/api/people/by-id/{id}
+      #   emailField: email
+  notifications:
+    mode: log # smtp | log | backstage-notifications | simulated
+    smtp: # gcp-core builds a nodemailer transport from these keys (or pass overrides.smtpTransport)
+      host: smtp.example.com
+      port: 587 # default 587, or 465 when secure is true
+      secure: false # true: implicit TLS (port 465); false: STARTTLS
+      # requireTls: false # only for a plain internal relay; by default STARTTLS is required when secure is false
+      from: backstage@example.com
+      username: ${SMTP_USERNAME}
+      password: ${SMTP_PASSWORD}

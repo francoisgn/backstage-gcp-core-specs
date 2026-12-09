@@ -1,0 +1,21 @@
+# IAM permissions of gcp-core
+
+Public contract (D12). gcp-core reads; writes are made by the suite plugins, through `shadowWrite()`, with the roles
+each plugin documents in its own `docs/iam-permissions.md`. Grant only what the modes you enabled need. The identity is
+the Backstage backend's service account, through Workload Identity Federation or an attached service account
+(Application Default Credentials, [ADC](https://docs.cloud.google.com/docs/authentication/application-default-credentials));
+never a key file. Terraform: [`templates/terraform/`](../templates/terraform/main.tf).
+
+| When | Permission (role) | On | Why | Source |
+|---|---|---|---|---|
+| Always with `clients.mode: google` and a `quotaProject` | `serviceusage.services.use` (`roles/serviceusage.serviceUsageConsumer`) | the quota project | Bill API quota to that project (`x-goog-user-project`) | [Set the quota project](https://docs.cloud.google.com/docs/quotas/set-quota-project) |
+| `accessResolver` uses `gcp-iam` | `cloudasset.assets.searchAllIamPolicies`, `cloudasset.assets.searchAllResources` (`roles/cloudasset.viewer`) | the organization or the folders of `gcpIam.searchScope` | Find the projects where the user or their groups hold a read or configure role | [Cloud Asset Inventory access control](https://docs.cloud.google.com/asset-inventory/docs/access-control) |
+| `clients.mode: google` (project inventory: `projects.search`, `folders.search`, used by every real resolver) | `resourcemanager.projects.get`, `resourcemanager.folders.get` (`roles/browser`) | the organization or the folders in scope | Project ids, display names, labels, folder ancestry for inheritance and the scope guard; a project or folder the identity cannot see is left out | [projects.search](https://docs.cloud.google.com/resource-manager/reference/rest/v3/projects/search), [folders.search](https://docs.cloud.google.com/resource-manager/reference/rest/v3/folders/search), [Resource Manager roles](https://docs.cloud.google.com/resource-manager/docs/access-control-proj) |
+| `accessResolver` uses `cloud-identity-group`, or `gcp-iam` with group bindings, and `expandGroups` is true (default) | Read group memberships (Cloud Identity Groups API `searchTransitiveGroups`, `checkTransitiveMembership`): the backend identity is made **Manager of the target groups only**, no admin role (operator decision, 2026-12-06, #17) | the groups that grant access | Expand the user's groups transitively; Cloud Identity is the only proof of membership (catalog Group e-mails count only with `trustCatalogGroups: true`) | [Cloud Identity Groups API setup](https://docs.cloud.google.com/identity/docs/how-to/setup), [searchTransitiveGroups](https://docs.cloud.google.com/identity/docs/reference/rest/v1/groups.memberships/searchTransitiveGroups) — **edition**: Google documents `searchTransitiveGroups` as available only to Google Workspace Enterprise and Cloud Identity Premium; on other editions the call is refused and gcp-core stops with `CONFIG_INVALID`: set `expandGroups: false`. To verify: that group Manager is enough for these two read methods (#17) |
+| A suite plugin uses `clients.serviceUsage` reads | `serviceusage.services.list`, `serviceusage.services.get` (`roles/serviceusage.serviceUsageViewer`) | the projects in scope | List enabled APIs | [Service Usage access control](https://docs.cloud.google.com/service-usage/docs/access-control) |
+| A suite plugin uses `clients.bigQuery` | `bigquery.jobs.create` (`roles/bigquery.jobUser`) on the job project; `bigquery.tables.getData` (`roles/bigquery.dataViewer`) on the datasets read | the job project; the datasets | Run read-only parameterised queries (usage, billing export) | [BigQuery IAM roles](https://docs.cloud.google.com/bigquery/docs/access-control) |
+
+Not needed by gcp-core: any `setIamPolicy`, any write on projects, any key creation. Third-party systems (Jira, GitLab,
+GitHub, the HTTP directory, SMTP) use the tokens of `templates/app-config.example.yaml`, from environment variables;
+give each the narrowest scope its mode needs (for example a GitLab project access token with `api` on the GitOps
+repository only).
