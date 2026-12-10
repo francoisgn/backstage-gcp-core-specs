@@ -1,4 +1,4 @@
-import { createRefusedEmailLog, REFUSED_EMAIL_MESSAGE } from './refusedEmails';
+import { createRefusedEmailLog, NOT_AN_ADDRESS, REFUSED_EMAIL_MESSAGE } from './refusedEmails';
 
 describe('createRefusedEmailLog', () => {
   it('logs each address once (case and surrounding blanks ignored), with its source, through logField', () => {
@@ -8,10 +8,19 @@ describe('createRefusedEmailLog', () => {
     log('john-@EXAMPLE.com');
     log('a‮b-@example.com');
     expect(logger.warn.mock.calls).toEqual([
-      [REFUSED_EMAIL_MESSAGE, { source: 'directory', email: 'John-@example.com' }],
+      [REFUSED_EMAIL_MESSAGE, { source: 'directory', email: 'john-@example.com' }],
       [REFUSED_EMAIL_MESSAGE, { source: 'directory', email: 'a b-@example.com' }],
     ]);
   });
+
+  it.each(['Doe, Jane (Finance) +33 6 00', 'Jane <jane@example.com>', 'a@b@example.com', 'nobody', 'a\nb@example.com'])(
+    'logs a value without an address shape (%j) as a fixed marker, never as it is',
+    raw => {
+      const logger = { warn: jest.fn() };
+      createRefusedEmailLog('directory', logger)(raw);
+      expect(logger.warn.mock.calls).toEqual([[REFUSED_EMAIL_MESSAGE, { source: 'directory', email: NOT_AN_ADDRESS }]]);
+    },
+  );
 
   it('ignores blanks and non-strings, and does nothing without a logger', () => {
     const logger = { warn: jest.fn() };

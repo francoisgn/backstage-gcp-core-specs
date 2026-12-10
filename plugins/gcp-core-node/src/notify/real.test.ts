@@ -146,4 +146,11 @@ describe('notifications: recipients outside the suite format', () => {
     expect(logger.warn).toHaveBeenCalledTimes(1);
     expect(logger.warn).toHaveBeenCalledWith(expect.any(String), { source: 'notifications', email: 'x+@example.com' });
   });
+
+  it('a display-name recipient is dropped and logged as a marker, never with the name', async () => {
+    const logger = { warn: jest.fn() };
+    const p = createSmtpNotificationProvider({ transport: { sendMail: async () => undefined }, from: 'b@example.com', logger });
+    await p.send({ ...msg, to: ['alice@example.com', 'Jane Doe <jane@example.com>', 'a@b@example.com'], cc: [] });
+    expect(logger.warn.mock.calls).toEqual([[expect.any(String), { source: 'notifications', email: '<not an address>' }]]);
+  });
 });

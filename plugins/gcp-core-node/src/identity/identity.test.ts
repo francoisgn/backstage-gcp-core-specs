@@ -77,7 +77,7 @@ describe('createUserIdentityResolver: e-mails outside the suite format', () => {
       expect(logger.warn).toHaveBeenCalledTimes(1);
       expect(logger.warn).toHaveBeenCalledWith(expect.stringMatching(/outside the suite's e-mail format/), {
         source: 'identity',
-        email: email.trim(),
+        email: email.includes(' ') ? '<not an address>' : email,
       });
     },
   );
@@ -100,5 +100,11 @@ describe('createUserIdentityResolver: e-mails outside the suite format', () => {
     expect((await resolver.resolve(creds)).groupEmails).toEqual([]);
     expect(logger.warn).toHaveBeenCalledTimes(1);
     expect(logger.warn).toHaveBeenCalledWith(expect.any(String), { source: 'identity', email: 'team-@example.com' });
+  });
+
+  it('an IAM-prefixed refused e-mail is logged normalised, without the prefix', async () => {
+    const { resolver, logger } = withLogger({ 'user:default/jane': { spec: { profile: { email: 'user:A-@Example.com' } } } });
+    await resolver.resolve(mockCredentials.user('user:default/jane')).catch(() => undefined);
+    expect(logger.warn).toHaveBeenCalledWith(expect.any(String), { source: 'identity', email: 'a-@example.com' });
   });
 });

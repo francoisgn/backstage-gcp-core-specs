@@ -96,7 +96,7 @@ Plugin-specific GCP clients stay in their plugin: Consumer Procurement (GCA), Cl
 |---|---|
 | REST | `/api/<pluginId>/v1/...`; `GET /v1/health` public; errors `{ error: { code, message, details? } }` |
 | Permissions | `<prefix>.<resource>.<action>` declared in `-common`, registered with `coreServices.permissionsRegistry`; prefixes `gcp.core.*`, `gca.*`, `looker.*`, `gcp.spend.*`, `gcp.apiallowlist.*`. Never rely on frontend hiding |
-| Identity | lowercased e-mail of the signed-in user (`coreServices.userInfo`) is the key; one e-mail format for the suite, gcp-core-common `isValidEmail` (valid once normalised: keep `normalizeEmail(value)`, never the raw value) and `isCanonicalEmail` (usable as it is); an address outside it is refused or ignored with a warning naming it, never silently |
+| Identity | lowercased e-mail of the signed-in user (`coreServices.userInfo`) is the key; one e-mail format for the suite, gcp-core-common `isValidEmail` (valid once normalised: keep `normalizeEmail(value)`, never the raw value) and `isCanonicalEmail` (usable as it is); an address outside it is refused or ignored with a warning naming it (a value not shaped like an address is logged as `<not an address>`), never silently: a plugin that builds `createUserIdentityResolver` passes its `logger` |
 | Writes | every external write goes through `shadowWrite()`; **shadow mode is the default** in example config (`<root>.shadowMode: true`); a skipped write is logged and audited as `shadow_skip` |
 | Jobs | `coreServices.scheduler` + PostgreSQL advisory lock + `job_runs` table + manual "Run now" (super admin) |
 | Audit | append-only `<prefix>_audit_log` (id, occurred_at, actor, action, target, reason, ticket_ref, dry_run, details_json) |

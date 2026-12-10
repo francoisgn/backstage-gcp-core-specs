@@ -113,8 +113,11 @@ for group reads.
     "the signed-in user's catalog e-mail is outside the suite's e-mail format", distinct from "no e-mail in the
     catalog"), and such an address is ignored as a group e-mail, a directory user or manager, or a notification
     recipient; each ignored address is logged once as a warning (`gcp-core: an e-mail outside the suite's e-mail
-    format was ignored`, fields `source` and `email`), so search the backend log for it when someone cannot sign in
-    or a message did not arrive. `isValidEmail` checks a value once normalised (`' A@Example.com'` passes): a plugin
+    format was ignored`, fields `source` and `email`: the address normalised, or `<not an address>` for a value that
+    is not shaped like one, such as a directory field holding a name), so search the backend log for it when someone
+    cannot sign in or a message did not arrive. gcp-core passes its logger to its own directory and notifications;
+    a plugin that builds the identity resolver itself passes its own: `createUserIdentityResolver({ userInfo,
+    catalog, auth, logger })` (without `logger`, a refused sign-in e-mail is not logged). `isValidEmail` checks a value once normalised (`' A@Example.com'` passes): a plugin
     keeps `normalizeEmail(value)`, or checks a value it stores as typed with `isCanonicalEmail`. The requester's text
     (summary, details, title, description, commit message) is cut to its length cap, then neutralised so that no
     forge or tracker acts on it; those trusted values and ISO dates inside it stay intact. No line of a change request
