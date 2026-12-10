@@ -48,7 +48,7 @@ Every runtime dependency beyond `@backstage/*` is justified here; a new one need
 
 | Dependency | Package | Why |
 |---|---|---|
-| `google-auth-library` | `-node` | Application Default Credentials (WIF, attached service account) with token caching, the official Google client for Node ([repository](https://github.com/googleapis/google-auth-library-nodejs)); the generated `googleapis` clients are not used, to keep the install small (ADR 0002) |
+| `google-auth-library` | `-node` | Application Default Credentials (WIF, attached service account) with token caching, the official Google client for Node ([repository](https://github.com/googleapis/google-auth-library-nodejs)); the generated `googleapis` clients are not used, to keep the install small (ADR 0002); one suite-wide major, 11.x, which requires Node 22 or later (`docs/DECISIONS.md` `deps.google-auth`) |
 | `knex` | `-node` | Types and query builder of the `coreServices.database` client (Backstage's database service returns a Knex instance, [Database service](https://backstage.io/docs/backend-system/core-services/database)) for the audit, telemetry and advisory-lock helpers |
 | `zod` | `-common`, `-node`, `-backend` | Validation of every API payload (SUITE.md §3) |
 | `express`, `express-promise-router` | `-backend` | The router mounted on `coreServices.httpRouter` |

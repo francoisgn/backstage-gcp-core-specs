@@ -1,3 +1,6 @@
+import { mkdtempSync, rmSync } from 'fs';
+import { tmpdir } from 'os';
+import { join } from 'path';
 import { createAdcAuth, createSimulatedAuth } from './adc';
 
 describe('createAdcAuth', () => {
@@ -49,5 +52,31 @@ describe('createAdcAuth without credentials', () => {
       googleAuth: { getAccessToken: async () => { throw new Error('metadata server timeout'); } } as any,
     });
     await expect(auth.getAccessToken()).rejects.toMatchObject({ code: 'UPSTREAM_UNAVAILABLE' });
+  });
+});
+
+describe('createAdcAuth with the real google-auth-library and no ADC source', () => {
+  const saved = { ...process.env };
+  afterEach(() => {
+    process.env = { ...saved };
+  });
+
+  // Contract test: the CONFIG_INVALID mapping matches the library's NO_ADC_FOUND message, so a library upgrade that
+  // rewords it fails here instead of turning a configuration error into UPSTREAM_UNAVAILABLE in production.
+  it('maps the real "no default credentials" failure to CONFIG_INVALID', async () => {
+    const home = mkdtempSync(join(tmpdir(), 'adc-empty-'));
+    delete process.env.GOOGLE_APPLICATION_CREDENTIALS;
+    delete process.env.GOOGLE_CLOUD_QUOTA_PROJECT;
+    process.env.HOME = home;
+    process.env.APPDATA = home;
+    process.env.CLOUDSDK_CONFIG = home;
+    // The metadata-server probe must fail fast and never leave the machine.
+    process.env.METADATA_SERVER_DETECTION = 'none';
+    try {
+      const auth = createAdcAuth();
+      await expect(auth.getAccessToken()).rejects.toMatchObject({ code: 'CONFIG_INVALID' });
+    } finally {
+      rmSync(home, { recursive: true, force: true });
+    }
   });
 });
