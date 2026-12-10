@@ -124,6 +124,10 @@ for group reads.
     `X-Gcp-Core-Timestamp` (Unix seconds) and `X-Gcp-Core-Signature: sha256=<hex HMAC-SHA256 of "<timestamp>.<body>">`.
     The receiver recomputes the signature over the raw body and rejects an old timestamp. In shadow mode no ticket
     is created by a real ITSM mode (the call returns `skipped`).
+  - Notifications: a `skipped` result says why in `reason`: `shadow` (held back by shadow mode), `no-recipient` (live,
+    but no address passed the e-mail check, or, in `backstage-notifications` mode, no catalog user matched) or
+    `log-only` (`log` mode, which never delivers). The field is optional: a provider override or an older gcp-core
+    may leave it out, so a plugin reads a missing or unknown reason as "no reason given" (journal it as before).
   - Notifications `smtp`: gcp-core builds a nodemailer transport from `gcpCore.notifications.smtp` (`host`, `port`,
     `secure`, `username`, `password`, `from`). STARTTLS is required unless `secure: true` (implicit TLS) or
     `requireTls: false` (a plain internal relay, stated explicitly). A missing `host` or `from` stops the backend at

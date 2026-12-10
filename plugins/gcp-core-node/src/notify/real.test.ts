@@ -31,7 +31,14 @@ describe('smtp notifications', () => {
     const p = createSmtpNotificationProvider({ transport: { sendMail: async () => Promise.reject(new Error('550 alice@example.com rejected')) }, from: 'x@example.com' });
     const r = await p.send(msg);
     expect(r).toEqual({ status: 'failed', provider: 'smtp', error: 'SMTP send failed' });
-    expect(await p.send({ ...msg, to: [], cc: [] })).toEqual({ status: 'skipped', provider: 'smtp' });
+    expect(await p.send({ ...msg, to: [], cc: [] })).toEqual({ status: 'skipped', provider: 'smtp', reason: 'no-recipient' });
+  });
+
+  it('is skipped with reason no-recipient when every "to" address is refused by the e-mail check', async () => {
+    const sendMail = jest.fn();
+    const p = createSmtpNotificationProvider({ transport: { sendMail }, from: 'b@example.com' });
+    expect(await p.send({ ...msg, to: ['not-an-email'], cc: ['bob@example.com'] })).toEqual({ status: 'skipped', provider: 'smtp', reason: 'no-recipient' });
+    expect(sendMail).not.toHaveBeenCalled();
   });
 });
 
@@ -86,7 +93,14 @@ describe('Backstage notifications', () => {
   it('is failed before the sink is attached, skipped when nobody is in the catalog', async () => {
     expect((await createBackstageNotificationProvider({ sink: () => undefined, users }).send(msg)).status).toBe('failed');
     const p = createBackstageNotificationProvider({ sink: () => ({ send: async () => {} }), users });
-    expect((await p.send({ ...msg, to: ['nobody@example.com'], cc: [] })).status).toBe('skipped');
+    expect(await p.send({ ...msg, to: ['nobody@example.com'], cc: [] })).toEqual({ status: 'skipped', provider: 'backstage-notifications', reason: 'no-recipient' });
+  });
+
+  it('is skipped with reason no-recipient when no address passes the e-mail check', async () => {
+    const send = jest.fn();
+    const p = createBackstageNotificationProvider({ sink: () => ({ send }), users });
+    expect(await p.send({ ...msg, to: ['not-an-email'], cc: [] })).toEqual({ status: 'skipped', provider: 'backstage-notifications', reason: 'no-recipient' });
+    expect(send).not.toHaveBeenCalled();
   });
 });
 

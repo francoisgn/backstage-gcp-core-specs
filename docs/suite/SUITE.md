@@ -74,7 +74,9 @@ gcp-core-node     backend library:
                                (each with a deterministic simulated twin)
                     directory: DirectoryProvider contract + catalog | http (bearer, header, oauth2-client-credentials
                                with token cache, optional second call) | simulated
-                    notify:    NotificationProvider contract + smtp | log | backstage-notifications
+                    notify:    NotificationProvider contract + smtp | log | backstage-notifications; a `skipped`
+                               result carries an optional `reason` (`shadow` | `no-recipient` | `log-only`); a
+                               missing or unknown reason reads as "no reason given"
                     helpers:   shadowWrite() write boundary, withAdvisoryLock(), audit-log table helper,
                                toCsvStream() (formula-injection safe), paginated query helper, telemetry recorder
                   Adopters replace a part by overriding the service factory in their backend (documented), or by

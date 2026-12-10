@@ -80,7 +80,7 @@ export function createSmtpNotificationProvider(options: {
     async send(message) {
       const to = recipients(message.to);
       const cc = recipients(message.cc ?? []).filter(e => !to.includes(e));
-      if (to.length === 0) return { status: 'skipped', provider: 'smtp' };
+      if (to.length === 0) return { status: 'skipped', provider: 'smtp', reason: 'no-recipient' };
       try {
         const send = () =>
           options.transport.sendMail({
@@ -129,7 +129,7 @@ export function createBackstageNotificationProvider(options: {
       const sink = options.sink();
       if (!sink) return { status: 'failed', provider: 'backstage-notifications', error: 'notification service not attached' };
       const emails = recipients([...message.to, ...(message.cc ?? [])]);
-      if (emails.length === 0) return { status: 'skipped', provider: 'backstage-notifications' };
+      if (emails.length === 0) return { status: 'skipped', provider: 'backstage-notifications', reason: 'no-recipient' };
       try {
         // Trust boundary: whoever can register a User entity with someone's e-mail would receive that person's
         // notifications (HOW_TO_INTEGRATE.md). An e-mail claimed by several entities therefore reaches none of them,
@@ -141,7 +141,7 @@ export function createBackstageNotificationProvider(options: {
         }
         const users = [...claims.values()].filter(list => list.length === 1).map(([u]) => u);
         const refs = [...new Set(users.map(u => stringifyEntityRef({ kind: 'user', namespace: u.metadata.namespace ?? 'default', name: u.metadata.name })))].sort();
-        if (refs.length === 0) return { status: 'skipped', provider: 'backstage-notifications' };
+        if (refs.length === 0) return { status: 'skipped', provider: 'backstage-notifications', reason: 'no-recipient' };
         await sink.send({
           recipients: { type: 'entity', entityRef: refs },
           payload: {
