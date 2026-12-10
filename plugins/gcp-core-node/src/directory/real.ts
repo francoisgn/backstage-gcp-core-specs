@@ -1,4 +1,6 @@
+import type { LoggerService } from '@backstage/backend-plugin-api';
 import { DirectoryAccount, DirectoryActivity, GcpCoreError, isValidEmail, normalizeEmail } from '@gcp-backstage/backstage-plugin-gcp-core-common';
+import { createRefusedEmailLog } from '../helpers/refusedEmails';
 import { createHeaderAuth } from '../auth/headerAuth';
 import { createGcpHttpClient, FetchLike } from '../auth/http';
 import type { HttpSeams } from '../itsm/real';
@@ -112,15 +114,18 @@ export interface HttpDirectoryOptions extends HttpSeams {
    * `idField` of the first record, the e-mail at `emailField` of the second.
    */
   managerLookup?: { idField: string; url: string; emailField: string };
+  /** Where a manager e-mail outside the suite's format is reported (once per address); optional. */
+  logger?: Pick<LoggerService, 'warn'>;
 }
 
 /**
  * `http` directory: one GET per person (plus the optional manager lookup), JSON mapped by `fields`. 404 means
  * unknown; other failures raise (never "inactive" by mistake); a missing `active` value, or one in neither
  * `activeValues` nor `inactiveValues`, is `unknown`. A 401 with OAuth2 refreshes the token once. No record
- * is logged (SUITE.md §5).
+ * is logged (SUITE.md §5); a manager e-mail outside the suite's format is dropped and logged once (the address only).
  */
 export function createHttpDirectoryProvider(options: HttpDirectoryOptions): DirectoryProvider {
+  const refused = createRefusedEmailLog('directory', options.logger);
   if (!/\{email\}/.test(options.url)) throw new GcpCoreError('CONFIG_INVALID', 'gcpCore.directory.http.url must contain {email}');
   if (!['bearer', 'header', 'oauth2-client-credentials'].includes(options.authType)) {
     throw new GcpCoreError('CONFIG_INVALID', 'gcpCore.directory.http.authType must be one of bearer, header, oauth2-client-credentials');
@@ -199,7 +204,8 @@ export function createHttpDirectoryProvider(options: HttpDirectoryOptions): Dire
     };
     const displayName = f.displayName ? str(jsonPath(record, f.displayName)) : undefined;
     if (displayName) account.displayName = displayName;
-    if (managerEmail && isValidEmail(managerEmail.trim())) account.managerEmail = normalizeEmail(managerEmail);
+    if (managerEmail && isValidEmail(normalizeEmail(managerEmail))) account.managerEmail = normalizeEmail(managerEmail);
+    else refused(managerEmail);
     return account;
   });
 }
@@ -215,11 +221,21 @@ export interface CatalogUser {
  * (https://backstage.io/docs/features/software-catalog/descriptor-format#kind-user). A user present in the catalog is
  * active (the catalog has no lifecycle flag); `metadata.labels` become attributes; no manager. An e-mail claimed by
  * several entities is not resolved. Trust: whoever can register a User entity controls what it claims (HOW_TO_INTEGRATE.md).
+ * A User entity whose e-mail is outside the suite's format is ignored, and the address logged once through
+ * `options.logger`.
  */
-export function createCatalogDirectoryProvider(source: { findUsersByEmail(emails: string[]): Promise<CatalogUser[]> }): DirectoryProvider {
+export function createCatalogDirectoryProvider(
+  source: { findUsersByEmail(emails: string[]): Promise<CatalogUser[]> },
+  options: { logger?: Pick<LoggerService, 'warn'> } = {},
+): DirectoryProvider {
+  const refused = createRefusedEmailLog('directory', options.logger);
   const toAccount = (u: CatalogUser): DirectoryAccount | undefined => {
     const raw = u.spec?.profile?.email;
-    if (typeof raw !== 'string' || !isValidEmail(raw.trim())) return undefined;
+    if (typeof raw !== 'string') return undefined;
+    if (!isValidEmail(normalizeEmail(raw))) {
+      refused(raw);
+      return undefined;
+    }
     return {
       email: normalizeEmail(raw),
       displayName: u.spec?.profile?.displayName ?? u.metadata.title ?? u.metadata.name,
