@@ -324,3 +324,34 @@ describe('a value being replaced that holds many pairs, a secret holding a key, 
     expect(redactText(text)).toBe(expected);
   });
 });
+
+describe('the count rule against master (#60)', () => {
+  // Every plural key, separator, number and what follows it: no value master hid is shown, neither the text glued after
+  // the number nor the number itself (a code under a qualified key).
+  const KEYS = ['tokens', 'sessions', 'prompt_tokens', 'max_tokens', 'totalTokens', 'user sessions', 'backup codes',
+    'recovery_codes', 'sms_tokens', 'verification_tokens', 'reset tokens', 'access_tokens', 'login_sessions',
+    'sign_in_tokens', 'confirmationTokens', 'security-sessions', 'sms backup codes', 'mfa_tokens', 'auth_sessions'];
+  const SEPARATORS = ['=', ': ', ':', ' = ', '%3D', '": ', '":', "'=", ' -> ', ': |\n  '];
+  const NUMBERS = ['7', '42', '4821', '58217'];
+  const AFTER = ['', ';', '&', ')', '}', ']', ',', ' ', '\n'];
+  const GLUED = [S, `${S} x`, '9731', `amp;${S}`];
+
+  // A bare count under an unqualified key is shown on purpose (isCount): the number is the marker only for the others.
+  const QUALIFIED = /sms|verification|reset|access|login|sign_in|confirmation|security|mfa|auth|sms backup/i;
+  const texts: Array<[string, string]> = [];
+  for (const key of KEYS) for (const sep of SEPARATORS) for (const n of NUMBERS) {
+    if (QUALIFIED.test(key)) texts.push([`${key}${sep}${n}`, n]);
+    for (const after of AFTER) {
+      for (const glued of GLUED) {
+        // Digits glued straight to the number only make a longer number.
+        if (after !== '' || !/^\d/.test(glued)) texts.push([`${key}${sep}${n}${after}${glued}`, glued.slice(0, 5)]);
+      }
+    }
+  }
+
+  it('none of the generated texts shows a value master hid', () => {
+    expect(texts.length).toBeGreaterThan(20_000);
+    const leaks = texts.filter(([t, m]) => redactText(t).includes(m) && !redactAtMaster(t, Infinity).includes(m));
+    expect(leaks.slice(0, 10)).toEqual([]);
+  });
+});

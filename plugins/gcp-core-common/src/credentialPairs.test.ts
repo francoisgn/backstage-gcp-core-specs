@@ -112,3 +112,25 @@ describe('isCredentialKey', () => {
     },
   );
 });
+
+describe('the bounds that fail open (header of credentialPairs.ts): read up to the bound, not past it', () => {
+  // Past these bounds the rule stops reading, as on master, so that each record or element costs a bounded number of
+  // characters; a value further on is hidden only if another rule reads it. Both sides are pinned here.
+  const S = 'Zq7xW';
+  const shown = (text: string) => redactCredentialPairs(text).includes(S);
+
+  it('FIELD_AFTER: a value field 400 characters after a credential name is read, 600 is not', () => {
+    const text = (gap: number) => `name: password${' '.repeat(gap)}value: ${S}`;
+    expect([shown(text(400)), shown(text(600))]).toEqual([false, true]);
+  });
+
+  it('FIELD_BEFORE: a value field 150 characters before a credential name is read, 300 is not', () => {
+    const text = (gap: number) => `{"value":"${S}",${' '.repeat(gap)}"name":"password"}`;
+    expect([shown(text(150)), shown(text(300))]).toEqual([false, true]);
+  });
+
+  it('TAG_MAX: the text of a credential element met inside a value is read 400 characters far, not 600', () => {
+    const text = (gap: number) => `pw=x<password>${' '.repeat(gap)}${S}</password>`;
+    expect([shown(text(400)), shown(text(600))]).toEqual([false, true]);
+  });
+});

@@ -519,3 +519,76 @@ describe('cost bounds', () => {
     expect(growth(n => `pw${'1'.repeat(n)}x`, key => isCredentialKey(key), 25_000)).toBeLessThan(LINEAR_GROWTH_MAX);
   });
 });
+
+describe('the count rule decides on the whole value (#60)', () => {
+  // A count is kept readable only when nothing but closers follows the number: any other character glued after it
+  // makes the number the start of a longer value, hidden whole as on master.
+  it.each([
+    [';', `prompt_tokens=40;${S}`],
+    ['&', `sessions=7&${S}`],
+    [')', `max_tokens: 512)${S}`],
+    ['}', `sessions: 2}${S}`],
+    [']', `tokens=64]${S}`],
+  ])('a number followed by %j and more text is hidden whole: %j', (_delimiter, text) => hides(text));
+
+  it.each([
+    ['a list of short numbers after ;', 'tokens: 2048;9731'],
+    ['a list of short numbers after &', 'sessions=31&9731'],
+    ['an encoded separator, then &', 'tokens%3D12&9731'],
+  ])('%s: %j is hidden whole', (_name, text) => {
+    expect(redactText(text)).not.toContain('9731');
+  });
+
+  it.each([
+    '(max_tokens: 4096)',
+    '[sessions: 3]',
+    '{"usage":{"total_tokens":12}}',
+    '{"usage":{"prompt_tokens":12},"model":"m"}',
+    'max_tokens: 4096, temperature 0',
+    'sessions: 3) closed',
+  ])('a count followed only by closers stays as it is: %j', text => keeps(text));
+
+  it('redactValue keeps a number but hides a string glued to one', () => {
+    expect(redactValue({ tokens: '12;x9', sessions: '3)', max_tokens: 12 })).toEqual({
+      tokens: '<redacted>',
+      sessions: '<redacted>',
+      max_tokens: 12,
+    });
+  });
+});
+
+describe('a plural key with a sensitive qualifier stays hidden, whatever the digits (#60)', () => {
+  // The qualifier words of the `…code` names (LONG_NAME): a short number under such a key is a code, not a count.
+  const FAMILIES = [
+    ['sms', 'sms_tokens'],
+    ['verification', 'verification_tokens'],
+    ['security', 'securityTokens'],
+    ['reset', 'reset tokens'],
+    ['access', 'access_tokens'],
+    ['login', 'login-tokens'],
+    ['signin', 'signin_tokens'],
+    ['sign in', 'sign_in_tokens'],
+    ['confirmation', 'confirmation_sessions'],
+    ['recovery', 'recovery_tokens'],
+    ['backup', 'backup_sessions'],
+  ];
+
+  it.each(FAMILIES)('%s: a 4-digit and a 2-digit value are hidden in text', (_family, key) => {
+    expect(redactText(`${key}=3817`)).toBe(`${key}=<redacted>`);
+    expect(redactText(`${key}: 27`)).toBe(`${key}: <redacted>`);
+  });
+
+  it.each(FAMILIES)('%s: a number and a numeric string are hidden by redactValue', (_family, key) => {
+    expect(redactValue({ [key]: 3817 })).toEqual({ [key]: '<redacted>' });
+    expect(redactValue({ [key]: '27' })).toEqual({ [key]: '<redacted>' });
+  });
+
+  it('a backup code count of at most 2 digits is still a count', () => {
+    expect(redactText('backup codes: 10 remaining')).toBe('backup codes: 10 remaining');
+    expect(redactValue({ recovery_codes: 8 })).toEqual({ recovery_codes: 8 });
+  });
+
+  it('a qualifier word before backup codes hides the count', () => {
+    expect(redactText('sms backup codes: 10')).toBe('sms backup codes: <redacted>');
+  });
+});
