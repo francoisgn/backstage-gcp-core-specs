@@ -21,7 +21,7 @@ export function createLogNotificationProvider(logger: LoggerService): Notificati
         subject: logField(message.subject),
         recipients: message.to.length,
       });
-      return { status: 'skipped', provider: 'log' };
+      return { status: 'skipped', provider: 'log', reason: 'log-only' };
     },
   };
 }
@@ -33,7 +33,7 @@ export function createSimulatedNotificationProvider() {
     id: 'simulated',
     outbox,
     async send(message) {
-      if (message.to.length === 0) return { status: 'skipped', provider: 'simulated' };
+      if (message.to.length === 0) return { status: 'skipped', provider: 'simulated', reason: 'no-recipient' };
       outbox.push(message);
       return { status: 'sent', provider: 'simulated' };
     },

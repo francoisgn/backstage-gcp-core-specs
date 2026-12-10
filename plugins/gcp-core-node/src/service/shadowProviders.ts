@@ -62,7 +62,10 @@ export function shadowItsmHook(hook: GcpItsmHook, ctx: ShadowContext): GcpItsmHo
   };
 }
 
-/** Same boundary for notifications: in shadow mode no message leaves (returns `skipped`); never throws either. */
+/**
+ * Same boundary for notifications: in shadow mode no message leaves (returns `skipped` with reason `shadow`); out of
+ * shadow mode the provider's own result, reason included, is returned as is. Never throws either.
+ */
 export function shadowNotificationProvider(provider: NotificationProvider, ctx: ShadowContext): NotificationProvider {
   return {
     id: provider.id,
@@ -78,13 +81,13 @@ export function shadowNotificationProvider(provider: NotificationProvider, ctx: 
           write: () => provider.send(message),
           outcomeOf: statusOutcome('sent'),
         });
-        return r.executed ? r.result : { status: 'skipped', provider: provider.id };
+        return r.executed ? r.result : { status: 'skipped', provider: provider.id, reason: 'shadow' };
       } catch (err) {
         if (isAuditAfterWriteError(err)) {
           const done = err.result as Awaited<ReturnType<NotificationProvider['send']>>;
           return { ...done, warnings: [...(done.warnings ?? []), AUDIT_WARNING] };
         }
-        if (ctx.shadowMode) return { status: 'skipped', provider: provider.id, warnings: [AUDIT_WARNING] };
+        if (ctx.shadowMode) return { status: 'skipped', provider: provider.id, reason: 'shadow', warnings: [AUDIT_WARNING] };
         return { status: 'failed', provider: provider.id, error: safeErrorSummary(err).code };
       }
     },
