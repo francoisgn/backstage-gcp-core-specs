@@ -25,7 +25,7 @@ describe('shadow mode holds back every external write', () => {
   it('smtp: nothing is mailed, the skip is logged and audited', async () => {
     const sendMail = jest.fn();
     const { core, logger, rows } = build({ notifications: { mode: 'smtp', smtp: { from: 'b@example.com' } } }, { smtpTransport: { sendMail } });
-    expect(await core.notifications.send(message)).toEqual({ status: 'skipped', provider: 'smtp' });
+    expect(await core.notifications.send(message)).toEqual({ status: 'skipped', provider: 'smtp', reason: 'shadow' });
     expect(sendMail).not.toHaveBeenCalled();
     expect(logger.info).toHaveBeenCalledWith('Write skipped (shadow mode)', expect.anything());
     expect(rows[0]).toMatchObject({ dryRun: true, details: expect.objectContaining({ outcome: 'shadow_skip' }) });
@@ -35,7 +35,7 @@ describe('shadow mode holds back every external write', () => {
     const { core } = build({ notifications: { mode: 'backstage-notifications' } }, { catalogUsers: users });
     const send = jest.fn();
     attachGcpCoreNotificationService(core, { send });
-    expect((await core.notifications.send(message)).status).toBe('skipped');
+    expect(await core.notifications.send(message)).toEqual({ status: 'skipped', provider: 'backstage-notifications', reason: 'shadow' });
     expect(send).not.toHaveBeenCalled();
   });
 
@@ -50,7 +50,7 @@ describe('shadow mode holds back every external write', () => {
   it('a notification override is wrapped too', async () => {
     const send = jest.fn();
     const { core } = build({}, { notifications: { id: 'in-house', send } });
-    expect((await core.notifications.send(message)).status).toBe('skipped');
+    expect(await core.notifications.send(message)).toEqual({ status: 'skipped', provider: 'in-house', reason: 'shadow' });
     expect(send).not.toHaveBeenCalled();
   });
 
@@ -148,9 +148,31 @@ describe('an audit failure never makes a "never throws" provider throw', () => {
     const live = build({ shadowMode: false }, { notifications: { id: 'in-house', send }, audit: failingAudit });
     expect(await live.core.notifications.send(message)).toMatchObject({ status: 'sent', warnings: [expect.stringMatching(/audit/)] });
     const shadow = build({}, { notifications: { id: 'in-house', send }, audit: failingAudit });
-    expect(await shadow.core.notifications.send(message)).toMatchObject({ status: 'skipped' });
+    expect(await shadow.core.notifications.send(message)).toMatchObject({ status: 'skipped', reason: 'shadow' });
     const throwing = build({ shadowMode: false }, { notifications: { id: 'in-house', send: async () => Promise.reject(new Error('x')) } });
     expect(await throwing.core.notifications.send(message)).toMatchObject({ status: 'failed', provider: 'in-house' });
+  });
+});
+
+describe('the reason of a skipped notification', () => {
+  it('out of shadow mode, a built-in provider with nobody to reach returns no-recipient through the service', async () => {
+    const sendMail = jest.fn();
+    const { core } = build({ shadowMode: false, notifications: { mode: 'smtp', smtp: { from: 'b@example.com' } } }, { smtpTransport: { sendMail } });
+    expect(await core.notifications.send({ ...message, to: ['not-an-email'] })).toEqual({ status: 'skipped', provider: 'smtp', reason: 'no-recipient' });
+    expect(sendMail).not.toHaveBeenCalled();
+  });
+
+  it("out of shadow mode, an override's skip is returned as is, with or without a reason (backward compatible)", async () => {
+    const results = [{ status: 'skipped' as const, provider: 'in-house' }, { status: 'skipped' as const, provider: 'in-house', reason: 'no-recipient' as const }];
+    const send = jest.fn(async () => results.shift()!);
+    const { core } = build({ shadowMode: false }, { notifications: { id: 'in-house', send } });
+    expect(await core.notifications.send(message)).toEqual({ status: 'skipped', provider: 'in-house' });
+    expect(await core.notifications.send(message)).toEqual({ status: 'skipped', provider: 'in-house', reason: 'no-recipient' });
+  });
+
+  it('log mode says log-only, in shadow mode too (the built-in log provider skips the boundary)', async () => {
+    const { core } = build({ notifications: { mode: 'log' } });
+    expect(await core.notifications.send(message)).toEqual({ status: 'skipped', provider: 'log', reason: 'log-only' });
   });
 });
 

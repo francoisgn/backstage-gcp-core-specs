@@ -73,6 +73,10 @@ describe('contract: notification providers never throw and name themselves', () 
     expect(['sent', 'skipped']).toContain(r.status);
     expect(['sent', 'skipped', 'failed']).toContain((await build(true).send(msg)).status);
   });
+  it.each(providers)('%s: a skip always says why; nobody to reach is no-recipient (log mode: log-only)', async (name, build) => {
+    const r = await build(false).send({ to: [], subject: 's', text: 't' });
+    expect(r).toMatchObject({ status: 'skipped', reason: name === 'log' ? 'log-only' : 'no-recipient' });
+  });
 });
 
 describe('contract: directories normalise e-mails and never call an unknown person inactive', () => {
