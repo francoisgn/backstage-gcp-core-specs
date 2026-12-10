@@ -330,14 +330,15 @@ describe('the count rule against master (#60)', () => {
   // the number nor the number itself (a code under a qualified key).
   const KEYS = ['tokens', 'sessions', 'prompt_tokens', 'max_tokens', 'totalTokens', 'user sessions', 'backup codes',
     'recovery_codes', 'sms_tokens', 'verification_tokens', 'reset tokens', 'access_tokens', 'login_sessions',
-    'sign_in_tokens', 'confirmationTokens', 'security-sessions', 'sms backup codes', 'mfa_tokens', 'auth_sessions'];
+    'sign_in_tokens', 'confirmationTokens', 'security-sessions', 'sms backup codes', 'mfa_tokens', 'auth_sessions',
+    'sms2_tokens', 'logins_tokens', 'appsms_tokens', 'QResetTokens', 'sms/tokens', 'reset:sessions'];
   const SEPARATORS = ['=', ': ', ':', ' = ', '%3D', '": ', '":', "'=", ' -> ', ': |\n  '];
   const NUMBERS = ['7', '42', '4821', '58217'];
-  const AFTER = ['', ';', '&', ')', '}', ']', ',', ' ', '\n'];
+  const AFTER = ['', ';', '&', ')', '}', ']', ',', ' ', '\n', ',"', ",'", '}},"', ', "'];
   const GLUED = [S, `${S} x`, '9731', `amp;${S}`];
 
   // A bare count under an unqualified key is shown on purpose (isCount): the number is the marker only for the others.
-  const QUALIFIED = /sms|verification|reset|access|login|sign_in|confirmation|security|mfa|auth|sms backup/i;
+  const QUALIFIED = /sms|verification|reset|access|login|sign_in|confirmation|security|mfa|auth/i;
   const texts: Array<[string, string]> = [];
   for (const key of KEYS) for (const sep of SEPARATORS) for (const n of NUMBERS) {
     if (QUALIFIED.test(key)) texts.push([`${key}${sep}${n}`, n]);

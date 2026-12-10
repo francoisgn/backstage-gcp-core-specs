@@ -47,6 +47,9 @@ describe('credential pair rules on long input, without the cut of redactText (ev
     ['bracketed values, value fields and comments, on one line', (n: number) => `${'pw=[]value=pw: # '.repeat(n / 17)}\n  - `],
     ['empty brackets glued to an element, then a key', (n: number) => '{ }<auth> pw={%3D'.repeat(n / 17)],
     ['credential names as values', (n: number) => 'pw=sid pass[]=backup '.repeat(n / 21)],
+    ['counts before object members', (n: number) => '{"tokens":12,"a":'.repeat(n / 17)],
+    ['counts before quoted words', (n: number) => 'tokens: 12,"'.repeat(n / 12)],
+    ['counts under keys joined by a slash', (n: number) => 'a/sms/tokens: 12 '.repeat(n / 17)],
   ])('%s: linear from 50,000 to 200,000 characters', (_name, shape) => {
     expect(growth(shape, text => redactSchemes(redactCredentialPairs(text)), N)).toBeLessThan(LINEAR_GROWTH_MAX);
   });

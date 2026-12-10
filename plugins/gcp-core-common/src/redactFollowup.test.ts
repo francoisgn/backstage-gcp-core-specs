@@ -592,3 +592,54 @@ describe('a plural key with a sensitive qualifier stays hidden, whatever the dig
     expect(redactText('sms backup codes: 10')).toBe('sms backup codes: <redacted>');
   });
 });
+
+describe('round 2 of #60: a comma after a count is followed by a member name, or the value goes on', () => {
+  // Compact JSON keeps a count when the next member starts (`,"name":`); a comma then a quote and anything else makes
+  // the number the start of a longer value, hidden whole as on master.
+  it.each([
+    `prompt_tokens: 40,"${S}"`,
+    `sessions: 3,'${S}`,
+    `max_tokens: 64}},"${S}`,
+    `{"tokens":7,"${S}"}`,
+    `{"tokens":7,"${S} x":1}`,
+    `{'tokens':7,'${S}'}`,
+  ])('%j hides what follows the comma', text => hides(text));
+
+  it.each([
+    '{"usage":{"prompt_tokens":12,"completion_tokens":40}}',
+    '{"usage":{"prompt_tokens":12},"model":"m"}',
+    "{'max_tokens': 256, 'temperature': 0}",
+    '{\\"max_tokens\\":256,\\"stream\\":true}',
+    'max_tokens: 4096, temperature 0',
+  ])('a count followed by the next member stays as it is: %j', text => keeps(text));
+});
+
+describe('round 2 of #60: a qualifier is read in every form the key check reads', () => {
+  it.each([
+    ['a trailing digit', 'sms2_tokens'],
+    ['a trailing digit, upper case', 'RESET2_TOKENS'],
+    ['a plural', 'logins_tokens'],
+    ['a plural, long word', 'verifications_sessions'],
+    ['glued after another word', 'appsms_tokens'],
+    ['glued, camelCase', 'QResetTokens'],
+    ['camelCase with a digit', 'login2Tokens'],
+  ])('%s (%s): a short number is hidden, in text and in a value', (_form, key) => {
+    expect(redactText(`${key}: 3817`)).toBe(`${key}: <redacted>`);
+    expect(redactText(`${key}=27`)).toBe(`${key}=<redacted>`);
+    expect(redactValue({ [key]: 3817 })).toEqual({ [key]: '<redacted>' });
+  });
+
+  it.each([
+    ['a slash', 'sms/tokens'],
+    ['a colon', 'reset:tokens'],
+    ['a slash, plural qualifier', 'logins/sessions'],
+  ])('a qualifier joined by %s (%s) still qualifies the key', (_sep, key) => {
+    expect(redactText(`${key}: 3817`)).not.toContain('3817');
+    expect(redactText(`${key}=27`)).not.toMatch(/=27$/);
+  });
+
+  it.each(['verify_tokens: 4821', 'user_sessions=4821', 'prompt_tokens: 12', 'cached/tokens: 64', 'model:tokens=12'])(
+    'a word outside the list leaves the count as it is: %j',
+    text => keeps(text),
+  );
+});
