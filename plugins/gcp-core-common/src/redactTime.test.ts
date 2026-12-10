@@ -1,15 +1,16 @@
 import { redactText } from './index';
 import { isResourceName } from './resourceName';
+import { bestOf, fill } from './timing.testUtils';
 
 /**
  * Time bounds of redactText on failing shapes: inputs built so that a rule tries hard and does not match as a whole
  * (a nested or ambiguous quantifier would then try every reading, exponential in the length). One shape per rule, at a
  * few hundred characters and at the 4096 characters of the input cut. A linear rule takes well under a millisecond per
  * shape here; the bound leaves room for a slow machine and catches any exponential growth (the ambiguous resource
- * name pattern took seconds at 120 characters, hours at 160).
+ * name pattern took seconds at 120 characters, hours at 160). Each figure is the best of three runs after a warm-up
+ * (timing.testUtils.ts): a busy runner slows a run, never all of them.
  */
 const BOUND_MS = 250;
-const fill = (unit: string, n: number) => unit.repeat(Math.ceil(n / unit.length)).slice(0, n);
 
 /** Failing shapes, each for a length `n`. */
 const FAILING_SHAPES: Array<[string, (n: number) => string]> = [
@@ -59,18 +60,13 @@ describe('redactText: no rule backtracks on a failing shape', () => {
   it.each(FAILING_SHAPES.flatMap(([name, shape]) => [300, 4096].map(n => [name, n, shape(n)] as const)))(
     '%s, %i characters',
     (_name, _n, text) => {
-      redactText(text);
-      const start = performance.now();
-      redactText(text);
-      expect(performance.now() - start).toBeLessThan(BOUND_MS);
+      expect(bestOf(() => redactText(text), 3)).toBeLessThan(BOUND_MS);
     },
   );
 
   it('the resource-name shapes of the report: 120, 200 and 4000 characters', () => {
     for (const text of [`aa/${'aaaa/'.repeat(24)}=`, `aa/${'aaaa/'.repeat(40)}=`, `password aa/${'aaaa/'.repeat(40)}a.b`, `aa/${fill('aaaa/', 4000)}=`]) {
-      const start = performance.now();
-      redactText(text);
-      expect([text.length, performance.now() - start < 50]).toEqual([text.length, true]);
+      expect([text.length, bestOf(() => redactText(text), 3) < 50]).toEqual([text.length, true]);
     }
   });
 });

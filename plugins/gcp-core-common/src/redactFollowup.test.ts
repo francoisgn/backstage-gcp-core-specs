@@ -1,6 +1,7 @@
 /* eslint jest/expect-expect: ["warn", { "assertFunctionNames": ["expect", "hides", "keeps"] }] */
 import { isCredentialKey } from './credentialPairs';
 import { redactText, redactValue } from './index';
+import { fill, growth, LINEAR_GROWTH_MAX } from './timing.testUtils';
 
 /**
  * Follow-up of the credential-pair rules (#46): more pair shapes whose value must not show, and ordinary log text that
@@ -494,37 +495,27 @@ describe('round 2: values master hid stay hidden (review of 7023cf6)', () => {
 });
 
 describe('cost bounds', () => {
-  /** The best of five runs after one warm-up: a busy machine slows a run, never all five. */
-  const timed = (fn: () => void) => {
-    fn();
-    let best = Infinity;
-    for (let run = 0; run < 5; run++) {
-      const start = performance.now();
-      fn();
-      best = Math.min(best, performance.now() - start);
-    }
-    return best;
-  };
-
+  // Growth from n to 4n characters, not an absolute budget (timing.testUtils.ts): a shared runner slows both sizes
+  // alike, a quadratic rule is sixteen times slower on the larger input.
   it('redactValue: a long object key is not read by the key check, its value is hidden (fails closed)', () => {
-    const key = `${'1'.repeat(100_000)}a`;
-    let out: unknown;
-    expect(timed(() => (out = redactValue({ [key]: 'x', ok: 'y' })))).toBeLessThan(100);
-    expect(out).toEqual({ [key]: '<redacted>', ok: 'y' });
+    const key = (n: number) => `${'1'.repeat(n)}a`;
+    const run = (k: string) => redactValue({ [k]: 'x', ok: 'y' });
+    expect(growth(key, run, 25_000)).toBeLessThan(LINEAR_GROWTH_MAX);
+    expect(run(key(100_000))).toEqual({ [key(100_000)]: '<redacted>', ok: 'y' });
   });
 
   it.each([
-    ['a key of a long digit run', `${'1'.repeat(4095)}a=x`],
-    ['prose keys each followed by a comma', 'pw,́'.repeat(1024)],
-    ['prose keys each followed by a comma, no mark', 'pw,'.repeat(1365)],
-    ['keys whose value is a scheme word', 'token = '.repeat(512)],
-    ['keys each followed by a comment', 'password: # '.repeat(341)],
-    ['keys glued after quoted values', 'pw "a"token '.repeat(341)],
-  ])('%s: under 15 ms at 4096 characters', (_name, text) => {
-    expect(timed(() => redactText(text))).toBeLessThan(15);
+    ['a key of a long digit run', (n: number) => `${fill('1', n - 3)}a=x`],
+    ['prose keys each followed by a comma', (n: number) => fill('pw,\u0301', n)],
+    ['prose keys each followed by a comma, no mark', (n: number) => fill('pw,', n)],
+    ['keys whose value is a scheme word', (n: number) => fill('token = ', n)],
+    ['keys each followed by a comment', (n: number) => fill('password: # ', n)],
+    ['keys glued after quoted values', (n: number) => fill('pw "a"token ', n)],
+  ])('%s: linear from 1024 to the 4096 characters of the input cut', (_name, shape) => {
+    expect(growth(shape, text => redactText(text), 1024)).toBeLessThan(LINEAR_GROWTH_MAX);
   });
 
   it('isCredentialKey on a 100,000-character key of digits stays linear', () => {
-    expect(timed(() => isCredentialKey(`pw${'1'.repeat(100_000)}x`))).toBeLessThan(50);
+    expect(growth(n => `pw${'1'.repeat(n)}x`, key => isCredentialKey(key), 25_000)).toBeLessThan(LINEAR_GROWTH_MAX);
   });
 });

@@ -137,11 +137,12 @@ function namesCredential(words: string[]): boolean {
  * trailing words are set aside: suffix words or numbers anywhere (`password hash`, `token 2`), any other word inside
  * the last blank-free part of the key, the one written as a key (`TOKEN_GITHUB`, `password_for_db`, `id_token_hint`),
  * unless it is a META_WORD (`tokenUrl`, `secret_name`, `sessionCount`, `password_policy`). Prose words before a key
- * are not its qualifiers (`Basic acct`, `password 2026-12-07T10`). A key whose last part starts with a count word does
- * not count (`max_tokens`). `ticketKey`, `projectKey`, `compass` or `spin` do not count. A key that is only `key` or
- * `code` does not count either: they are the issue key of a Jira response and the status code of a Google API error
- * (out of reach; an API key or an OAuth code there is still caught by its shape, see redact.ts). Card numbers, `cvv`,
- * `ssn`, `refresh` and `pkey` are not credential names here: personal data or ambiguous words, a product choice.
+ * are not its qualifiers (`Basic acct`, `password 2026-12-07T10`). A count word never rules a key out (`max_tokens`
+ * counts): only its value can tell a count (isCount). `ticketKey`, `projectKey`, `compass` or `spin` do not count. A key
+ * that is only `key` or `code` does not count either: they are the issue key of a Jira response and the status code of
+ * a Google API error (out of reach; an API key or an OAuth code there is still caught by its shape, see redact.ts).
+ * Card numbers, `cvv`, `ssn`, `refresh` and `pkey` are not credential names here: personal data or ambiguous words, a
+ * product choice.
  */
 export function isCredentialKey(key: string): boolean {
   const parts = fold(key).trim().split(/\s+/);
