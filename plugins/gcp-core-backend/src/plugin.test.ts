@@ -69,3 +69,28 @@ describe('gcp-core backend plugin', () => {
     expect(res.body.error.code).toBe('FORBIDDEN');
   });
 });
+
+// #55 review: the plugin passes its logger to the identity resolver, so a refused sign-in e-mail is logged.
+describe('gcp-core backend plugin: refused sign-in e-mail', () => {
+  it('answers UNAUTHENTICATED with the format message and logs the address', async () => {
+    const logger = mockServices.logger.mock();
+    const { server } = await startTestBackend({
+      features: [
+        gcpCorePlugin,
+        catalogServiceMock.factory({
+          entities: [{ apiVersion: 'backstage.io/v1alpha1', kind: 'User', metadata: { name: 'mock', namespace: 'default' }, spec: { profile: { email: 'mock-@example.com' }, memberOf: [] } }],
+        }),
+        createServiceFactory({ service: coreServices.logger, deps: {}, factory: () => logger }),
+        createServiceFactory({
+          service: coreServices.userInfo,
+          deps: {},
+          factory: () => mockServices.userInfo({ userEntityRef: 'user:default/mock', ownershipEntityRefs: ['user:default/mock'] }),
+        }),
+      ],
+    });
+    const res = await request(server).get('/api/gcp-core/v1/projects/mine?minLevel=configure');
+    expect(res.status).toBe(401);
+    expect(res.body.error.message).toMatch(/outside the suite's e-mail format/);
+    expect(logger.warn).toHaveBeenCalledWith(expect.stringMatching(/outside the suite's e-mail format/), { source: 'identity', email: 'mock-@example.com' });
+  });
+});

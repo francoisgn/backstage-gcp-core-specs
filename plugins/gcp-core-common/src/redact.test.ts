@@ -336,6 +336,15 @@ describe('credential pairs, by class: any key shape, any separator, any value fo
     }
   });
 
+  // #42, decision: a pagination cursor under a token key (`nextPageToken`, `pageToken`, `next_page_token`) stays
+  // hidden. It is opaque, some APIs encode the query or the caller's state in it, and no log reader needs it; a
+  // `page` qualifier would be the first word before a credential name that makes it ordinary (over-redaction is the
+  // safe direction, credentialPairs.ts META_WORD).
+  it.each(['nextPageToken', 'pageToken', 'next_page_token', 'NEXT_PAGE_TOKEN'])('a pagination cursor key (%s) stays hidden, in text and in a value', k => {
+    expect(redactText(`${k}: CiAKGjBpNDd2Nmp`)).toBe(`${k}: <redacted>`);
+    expect(redactValue({ [k]: 'CiAKGjBpNDd2Nmp' })).toEqual({ [k]: '<redacted>' });
+  });
+
   it.each([
     ['key-like runs', 'token'.repeat(100_000)],
     ['keys then spaces', `${'token '.repeat(83_334)}`],

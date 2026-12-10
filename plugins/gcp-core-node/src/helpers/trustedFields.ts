@@ -1,4 +1,4 @@
-import { GcpCoreError, isValidEmail, normalizeEmail } from '@gcp-backstage/backstage-plugin-gcp-core-common';
+import { GcpCoreError, isCanonicalEmail } from '@gcp-backstage/backstage-plugin-gcp-core-common';
 
 /**
  * Fields a plugin sets itself (plugin id, action, project id, actor e-mail, dates) are written into tickets, merge
@@ -17,9 +17,10 @@ const FORMATS = {
   projectId: /^[a-z][a-z0-9-]{4,28}[a-z0-9]$/,
   /**
    * Normalised e-mail (SUITE.md §5 "Identity"): the suite's one e-mail format (`isValidEmail` of gcp-core-common, which
-   * the identity resolver applies too, so a signed-in user is never refused here), already normalised.
+   * the identity resolver applies too, so a signed-in user is never refused here), already normalised
+   * (`isCanonicalEmail`).
    */
-  actorEmail: { test: (v: string) => v === normalizeEmail(v) && isValidEmail(v) },
+  actorEmail: { test: (v: string) => isCanonicalEmail(v) },
   /** ISO 8601 date, or date and time with an optional fraction and offset. */
   date: /^\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d{1,9})?)?(?:Z|[+-]\d{2}:\d{2})?)?$/,
 } as const satisfies Record<string, { test(value: string): boolean }>;

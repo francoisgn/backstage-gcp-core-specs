@@ -7,6 +7,8 @@ describe('package entry point', () => {
       'toCsv',
       'sanitizeCsvCell',
       'normalizeEmail',
+      'isValidEmail',
+      'isCanonicalEmail',
       'GcpCoreError',
       'gcpCorePermissions',
       'myProjectsResponseSchema',

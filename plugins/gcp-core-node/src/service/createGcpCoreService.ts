@@ -320,7 +320,7 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
 
   const directoryFor = (mode: string): DirectoryProvider => {
     if (mode === 'simulated') return createSimulatedDirectoryProvider();
-    if (mode === 'catalog') return createCatalogDirectoryProvider(userSource);
+    if (mode === 'catalog') return createCatalogDirectoryProvider(userSource, { logger });
     if (mode === 'http') {
       const h = config.getConfig('gcpCore.directory.http');
       const authType = oneOfKey('gcpCore.directory.http.authType', ['bearer', 'header', 'oauth2-client-credentials'] as const, 'bearer');
@@ -333,6 +333,7 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
       const manager = h.getOptionalConfig('managerLookup');
       return createHttpDirectoryProvider({
         ...seams,
+        logger,
         url: requiredUrl('gcpCore.directory.http.url'),
         authType,
         headerName,
@@ -372,10 +373,10 @@ export function createGcpCoreService(options: CreateGcpCoreServiceOptions): GcpC
     if (mode === 'smtp') {
       const from = required('gcpCore.notifications.smtp.from');
       const transport = o.smtpTransport ?? createSmtpTransportFromConfig(config.getOptionalConfig('gcpCore.notifications.smtp'));
-      return createSmtpNotificationProvider({ transport, from, telemetry });
+      return createSmtpNotificationProvider({ transport, from, telemetry, logger });
     }
     if (mode === 'backstage-notifications') {
-      return createBackstageNotificationProvider({ sink: () => notificationSink, users: userSource });
+      return createBackstageNotificationProvider({ sink: () => notificationSink, users: userSource, logger });
     }
     return notYet(`notifications mode "${mode}"`);
   };

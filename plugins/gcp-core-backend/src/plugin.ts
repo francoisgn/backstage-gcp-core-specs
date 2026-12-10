@@ -25,7 +25,7 @@ export const gcpCorePlugin = createBackendPlugin({
       },
       async init({ gcpCore, catalog, userInfo, auth, httpAuth, httpRouter, permissions, permissionsRegistry, logger }) {
         permissionsRegistry.addPermissions(gcpCorePermissions);
-        const identity = createUserIdentityResolver({ userInfo, catalog, auth });
+        const identity = createUserIdentityResolver({ userInfo, catalog, auth, logger });
         httpRouter.use(await createRouter({ gcpCore, identity, httpAuth, permissions, logger }));
         httpRouter.addAuthPolicy({ path: '/v1/health', allow: 'unauthenticated' });
       },
