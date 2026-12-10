@@ -197,6 +197,15 @@ describe('http directory', () => {
   it('refuses a URL without {email}', () => {
     expect(() => createHttpDirectoryProvider({ url: 'https://hr.example.com/people', authType: 'bearer', token: 't' })).toThrow(/\{email\}/);
   });
+
+  // #40 item 2: a manager e-mail is kept only when it has the suite's format.
+  it.each(['carol', 'carol@example', 'carol smith@example.com'])('drops a manager value outside the e-mail format (%j)', async mail => {
+    const { fetch } = hr(url => (url.pathname.startsWith('/people/') ? { status: 200, json: { name: 'Alice', mgr: mail } } : { status: 404 }));
+    const d = createHttpDirectoryProvider({ url: 'https://hr.example.com/people/{email}', authType: 'bearer', token: 't', fields: { managerEmail: 'mgr' }, fetch });
+    const account = await d.getAccount('alice@example.com');
+    expect(account).toBeDefined();
+    expect(account!.managerEmail).toBeUndefined();
+  });
 });
 
 describe('catalog directory', () => {
