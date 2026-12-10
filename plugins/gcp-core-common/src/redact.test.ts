@@ -1,5 +1,6 @@
 import { redactUserinfo } from './userinfo';
 import { GcpCoreError, isGcpCoreError, redactText, redactValue, safeErrorSummary, toErrorBody } from './index';
+import { bestOf, growth, LINEAR_GROWTH_MAX } from './timing.testUtils';
 
 const LEAKY = 'POST https://bot:hunter2@git.example.com/api/v4/x?private_token=abc123&ok=1#frag failed: Authorization: Bearer ya29.a0AfH6SMBsecret token=s3cr3t password: p4ss glpat-AbCdEfGhIjKlMnOpQrStUv ghp_0123456789abcdefghijABCDEFGHIJ eyJhbGciOi.eyJzdWIiOi.SflKxwRJSMeKKF2QT4fwpM';
 
@@ -129,10 +130,10 @@ describe('redactText and redactValue share one list of credential key names', ()
   });
 
   it('a long run of key-like characters is handled in linear time', () => {
-    const started = Date.now();
-    redactText(`${'a-'.repeat(50_000)}=x`);
-    redactText(`${'a_'.repeat(50_000)}password`);
-    expect(Date.now() - started).toBeLessThan(2000);
+    expect(bestOf(() => {
+      redactText(`${'a-'.repeat(50_000)}=x`);
+      redactText(`${'a_'.repeat(50_000)}password`);
+    }, 3)).toBeLessThan(2000);
   });
 });
 
@@ -190,10 +191,12 @@ describe('redactText on long input (cut before any rule runs, every rule linear)
     ['delimiters inside a user part', `${'=a'.repeat(100_000)}(b:c@host.example.com`],
     ['brackets', '['.repeat(200_000)],
   ])('%s', (_name, text) => {
-    const started = Date.now();
     expect(redactText(text).length).toBeLessThanOrEqual(301);
     expect(redactUserinfo(text).length).toBeGreaterThan(0);
-    expect(Date.now() - started).toBeLessThan(1000);
+    expect(bestOf(() => {
+      redactText(text);
+      redactUserinfo(text);
+    }, 3)).toBeLessThan(1000);
   });
 
   it('a secret cut at the input limit leaves no part of itself', () => {
@@ -353,9 +356,8 @@ describe('credential pairs, by class: any key shape, any separator, any value fo
     ['fullwidth separators', `${'a\uFF1A'.repeat(250_000)}`],
     ['separators only', `${' = : '.repeat(100_000)}`],
   ])('%s: 500,000 characters in linear time', (_name, text) => {
-    const started = Date.now();
     expect(redactText(text).length).toBeLessThanOrEqual(301);
-    expect(Date.now() - started).toBeLessThan(1000);
+    expect(bestOf(() => redactText(text), 3)).toBeLessThan(1000);
   });
 });
 
@@ -369,18 +371,17 @@ describe('the output cap never splits a surrogate pair', () => {
 });
 
 describe('the userinfo rule is linear on runs separated by white space', () => {
+  // Growth from n to 4n characters (timing.testUtils.ts): a backward search that leaves its run (back to the start of
+  // the text, for every run) is quadratic, sixteen times slower on the larger text; a search bounded to the run is
+  // linear. No absolute budget: a shared runner slows both sizes alike.
   it.each([': ', 'a ', '[\n', ' /', '@ '])('%j repeated to 500,000 characters', unit => {
-    const started = Date.now();
-    redactUserinfo(unit.repeat(500_000 / unit.length));
-    expect(Date.now() - started).toBeLessThan(1000);
+    const text = (n: number) => unit.repeat(n / unit.length);
+    expect(growth(text, t => redactUserinfo(t), 125_000)).toBeLessThan(LINEAR_GROWTH_MAX);
   });
 
-  // At this size a backward search that leaves its run (back to the start of the text, for every run) takes about a
-  // second, a search bounded to the run a few milliseconds: the bound decides, not the test timeout.
   it.each([': ', 'a ', '[\n', ' /', '@ '])('%j repeated to 40,000 characters, well under the quadratic time', unit => {
-    const started = Date.now();
-    redactUserinfo(unit.repeat(40_000 / unit.length));
-    expect(Date.now() - started).toBeLessThan(250);
+    const text = (n: number) => unit.repeat(n / unit.length);
+    expect(growth(text, t => redactUserinfo(t), 10_000)).toBeLessThan(LINEAR_GROWTH_MAX);
   }, 60_000);
 });
 

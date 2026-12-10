@@ -1,54 +1,79 @@
 import { isCredentialKey, redactCredentialPairs, redactSchemes } from './credentialPairs';
-
-/** Milliseconds `fn` takes. */
-function timed(fn: () => void): number {
-  const started = Date.now();
-  fn();
-  return Date.now() - started;
-}
+import { growth, LINEAR_GROWTH_MAX } from './timing.testUtils';
 
 describe('credential pair rules on long input, without the cut of redactText (every rule linear)', () => {
-  const N = 500_000;
+  // Each shape at 50,000 and 200,000 characters: a linear rule takes four times as long on the larger text, a rule
+  // that reads the rest of the text again from each position sixteen times as long (no absolute budget: a shared
+  // runner slows both sizes alike).
+  const N = 50_000;
   it.each([
-    ['key runs', 'token'.repeat(N / 5)],
-    ['words without a separator', 'a '.repeat(N / 2)],
-    ['keys and spaces', 'token '.repeat(N / 6)],
-    ['keys and separators', 'token = '.repeat(N / 8)],
-    ['quoted keys and open quotes', '"password": "'.repeat(N / 13)],
-    ['fullwidth separators', 'a：'.repeat(N / 2)],
-    ['separators only', ' = : '.repeat(N / 5)],
-    ['credential words', 'password '.repeat(N / 9)],
-    ['credential words and open quotes', 'password "'.repeat(N / 10)],
-    ['calls with open quotes', 'token x("'.repeat(N / 9)],
-    ['backslashes', `password=${'\\'.repeat(N)}`],
-    ['escaped quotes', 'password=\\"'.repeat(N / 12)],
-    ['element openers', '<a '.repeat(N / 3)],
-    ['credential element openers', '<password '.repeat(N / 10)],
-    ['named fields', 'name: name: '.repeat(N / 12)],
-    ['named credential fields', 'name: password '.repeat(N / 15)],
-    ['scheme parameters', 'Bearer a=b, '.repeat(N / 12)],
-    ['scheme open quotes', 'Bearer "'.repeat(N / 8)],
-    ['flags', '--password '.repeat(N / 11)],
-    ['arrows', 'password -> '.repeat(N / 12)],
-    ['one long word', 'x'.repeat(N)],
-    ['encoded brackets', '%5B'.repeat(N / 3)],
-    ['YAML tags', 'password: !'.repeat(N / 11)],
-    ['YAML list marks', 'password: - '.repeat(N / 12)],
-    ['credential values that hold credential pairs', '{"password": '.repeat(N / 13)],
-    ['quoted credential values that hold credential pairs', 'password="token='.repeat(N / 16)],
-    ['escaped credential values that hold credential pairs', 'auth=\\"secret=\\"x '.repeat(N / 18)],
-  ])('%s: 500,000 characters', (_name, text) => {
-    expect(timed(() => redactSchemes(redactCredentialPairs(text)))).toBeLessThan(2000);
+    ['key runs', (n: number) => 'token'.repeat(n / 5)],
+    ['words without a separator', (n: number) => 'a '.repeat(n / 2)],
+    ['keys and spaces', (n: number) => 'token '.repeat(n / 6)],
+    ['keys and separators', (n: number) => 'token = '.repeat(n / 8)],
+    ['quoted keys and open quotes', (n: number) => '"password": "'.repeat(n / 13)],
+    ['fullwidth separators', (n: number) => 'a：'.repeat(n / 2)],
+    ['separators only', (n: number) => ' = : '.repeat(n / 5)],
+    ['credential words', (n: number) => 'password '.repeat(n / 9)],
+    ['credential words and open quotes', (n: number) => 'password "'.repeat(n / 10)],
+    ['calls with open quotes', (n: number) => 'token x("'.repeat(n / 9)],
+    ['backslashes', (n: number) => `password=${'\\'.repeat(n)}`],
+    ['escaped quotes', (n: number) => 'password=\\"'.repeat(n / 12)],
+    ['element openers', (n: number) => '<a '.repeat(n / 3)],
+    ['credential element openers', (n: number) => '<password '.repeat(n / 10)],
+    ['named fields', (n: number) => 'name: name: '.repeat(n / 12)],
+    ['named credential fields', (n: number) => 'name: password '.repeat(n / 15)],
+    ['scheme parameters', (n: number) => 'Bearer a=b, '.repeat(n / 12)],
+    ['scheme open quotes', (n: number) => 'Bearer "'.repeat(n / 8)],
+    ['flags', (n: number) => '--password '.repeat(n / 11)],
+    ['arrows', (n: number) => 'password -> '.repeat(n / 12)],
+    ['one long word', (n: number) => 'x'.repeat(n)],
+    ['encoded brackets', (n: number) => '%5B'.repeat(n / 3)],
+    ['YAML tags', (n: number) => 'password: !'.repeat(n / 11)],
+    ['YAML list marks', (n: number) => 'password: - '.repeat(n / 12)],
+    ['credential values that hold credential pairs', (n: number) => '{"password": '.repeat(n / 13)],
+    ['quoted credential values that hold credential pairs', (n: number) => 'password="token='.repeat(n / 16)],
+    ['escaped credential values that hold credential pairs', (n: number) => 'auth=\\"secret=\\"x '.repeat(n / 18)],
+    ['keys followed by a comment', (n: number) => 'password: # '.repeat(n / 12)],
+    ['keys whose value is a scheme word', (n: number) => 'token = '.repeat(n / 8)],
+    ['encoded quotes', (n: number) => 'password=&quot;x '.repeat(n / 17)],
+    ['YAML blocks', (n: number) => 'pw:\n  - x\n'.repeat(n / 10)],
+    ['JSON named fields', (n: number) => '{"name":"password",'.repeat(n / 19)],
+    ['credential element openers glued to values', (n: number) => 'pw=x<secret>'.repeat(n / 12)],
+    ['user flags', (n: number) => '-u a:b '.repeat(n / 7)],
+    ['brackets left open', (n: number) => 'pw=[{('.repeat(n / 6)],
+    ['named fields between escaped quotes', (n: number) => 'xval:pw name: pw \\"'.repeat(n / 19)],
+    ['keys followed by a comment, then an element, on one line', (n: number) => `${'pw: # }<auth> '.repeat(n / 15)}token\n`],
+    ['bracketed values, value fields and comments, on one line', (n: number) => `${'pw=[]value=pw: # '.repeat(n / 17)}\n  - `],
+    ['empty brackets glued to an element, then a key', (n: number) => '{ }<auth> pw={%3D'.repeat(n / 17)],
+    ['credential names as values', (n: number) => 'pw=sid pass[]=backup '.repeat(n / 21)],
+  ])('%s: linear from 50,000 to 200,000 characters', (_name, shape) => {
+    expect(growth(shape, text => redactSchemes(redactCredentialPairs(text)), N)).toBeLessThan(LINEAR_GROWTH_MAX);
   });
 
-  // At this size a rule that reads the rest of a run from every character of it (a start of a key not limited to
-  // the start of a run) takes seconds; a linear one takes a few milliseconds.
+  it('the same text redacted twice, as two strings: each pass reads its own lines (no cache across texts)', () => {
+    // Two equal strings, not one: a cache keyed by content would serve the second pass from the first.
+    const twice = (n: number) => ['pw: # '.repeat(n), 'pw: # '.repeat(n)];
+    const run = ([a, b]: string[]) => {
+      redactCredentialPairs(a);
+      redactCredentialPairs(b);
+    };
+    expect(growth(twice, run, 25_000)).toBeLessThan(LINEAR_GROWTH_MAX);
+  });
+
+  it('a line end read in one text is not used for the next one', () => {
+    redactCredentialPairs(`password: # ${'c'.repeat(40)}`);
+    expect(redactCredentialPairs('password: # c\n  Zq7xW')).not.toContain('Zq7xW');
+  });
+
+  // A rule that reads the rest of a run from every character of it (a start of a key not limited to the start of a
+  // run) is quadratic in the length of the run: sixteen times slower at 20,000 characters than at 5,000.
   it.each([
-    ['one long word', 'x'.repeat(20_000)],
-    ['one long word, then a word', `${'a'.repeat(20_000)}b c`],
-    ['long words', `${'a'.repeat(5_000)} `.repeat(4)],
-  ])('%s: each run of key characters is read once', (_name, text) => {
-    expect(timed(() => redactCredentialPairs(text))).toBeLessThan(250);
+    ['one long word', (n: number) => 'x'.repeat(n)],
+    ['one long word, then a word', (n: number) => `${'a'.repeat(n)}b c`],
+    ['long words', (n: number) => `${'a'.repeat(n / 4)} `.repeat(4)],
+  ])('%s: each run of key characters is read once', (_name, shape) => {
+    expect(growth(shape, text => redactCredentialPairs(text), 5_000)).toBeLessThan(LINEAR_GROWTH_MAX);
   });
 });
 

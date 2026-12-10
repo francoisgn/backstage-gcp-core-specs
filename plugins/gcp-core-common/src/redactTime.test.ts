@@ -1,15 +1,16 @@
 import { redactText } from './index';
 import { isResourceName } from './resourceName';
+import { bestOf, fill } from './timing.testUtils';
 
 /**
  * Time bounds of redactText on failing shapes: inputs built so that a rule tries hard and does not match as a whole
  * (a nested or ambiguous quantifier would then try every reading, exponential in the length). One shape per rule, at a
  * few hundred characters and at the 4096 characters of the input cut. A linear rule takes well under a millisecond per
  * shape here; the bound leaves room for a slow machine and catches any exponential growth (the ambiguous resource
- * name pattern took seconds at 120 characters, hours at 160).
+ * name pattern took seconds at 120 characters, hours at 160). Each figure is the best of three runs after a warm-up
+ * (timing.testUtils.ts): a busy runner slows a run, never all of them.
  */
 const BOUND_MS = 250;
-const fill = (unit: string, n: number) => unit.repeat(Math.ceil(n / unit.length)).slice(0, n);
 
 /** Failing shapes, each for a length `n`. */
 const FAILING_SHAPES: Array<[string, (n: number) => string]> = [
@@ -36,32 +37,36 @@ const FAILING_SHAPES: Array<[string, (n: number) => string]> = [
   ['opaque run with symbols', n => fill('a+', n)],
   ['userinfo without a host', n => fill('a:b@', n)],
   ['words before a key', n => `${fill('a ', n - 10)}password=x`],
-  ['prose keys each followed by a comma (quadratic, see redact.ts)', n => fill('pw,\u0301', n)],
-  ['a key of a long digit run (quadratic, see redact.ts)', n => `${fill('1', n - 1)}a`],
+  ['prose keys each followed by a comma', n => fill('pw,\u0301', n)],
+  ['a key of a long digit run', n => `${fill('1', n - 1)}a`],
   ['scheme words at line ends', n => fill('token: Bearer\n', n)],
   ['keys after encoded separators', n => fill('a%3D', n)],
   ['scheme credentials that end with a scheme word', n => fill('Bearer "Bearer\n', n)],
   ['pairs inside credential elements', n => fill('<pass>pin=1 ', n)],
   ['opening tags that hold replaced values, without an end', n => `<a ${fill('pw Ab1 ', n - 3)}`],
   ['credential opening tags that hold replaced values, repeated', n => fill('<pw pw Ab1 x ', n)],
+  ['keys followed by a comment', n => fill('password: # ', n)],
+  ['keys whose value is a scheme word', n => fill('token = ', n)],
+  ['encoded quotes without an end', n => fill('pw=&quot;x ', n)],
+  ['YAML blocks under keys', n => fill('pw:\n  - x\n', n)],
+  ['brackets left open', n => fill('pw=[{(', n)],
+  ['credential elements without a closing tag', n => fill('<password>x ', n)],
+  ['JSON named fields without a value', n => fill('{"name":"password",', n)],
+  ['user flags', n => fill('-u a:b ', n)],
+  ['keys glued after quoted values', n => fill('pw "a"token ', n)],
 ];
 
 describe('redactText: no rule backtracks on a failing shape', () => {
   it.each(FAILING_SHAPES.flatMap(([name, shape]) => [300, 4096].map(n => [name, n, shape(n)] as const)))(
     '%s, %i characters',
     (_name, _n, text) => {
-      redactText(text);
-      const start = performance.now();
-      redactText(text);
-      expect(performance.now() - start).toBeLessThan(BOUND_MS);
+      expect(bestOf(() => redactText(text), 3)).toBeLessThan(BOUND_MS);
     },
   );
 
   it('the resource-name shapes of the report: 120, 200 and 4000 characters', () => {
     for (const text of [`aa/${'aaaa/'.repeat(24)}=`, `aa/${'aaaa/'.repeat(40)}=`, `password aa/${'aaaa/'.repeat(40)}a.b`, `aa/${fill('aaaa/', 4000)}=`]) {
-      const start = performance.now();
-      redactText(text);
-      expect([text.length, performance.now() - start < 50]).toEqual([text.length, true]);
+      expect([text.length, bestOf(() => redactText(text), 3) < 50]).toEqual([text.length, true]);
     }
   });
 });

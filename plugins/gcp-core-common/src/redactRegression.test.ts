@@ -1,12 +1,14 @@
 import { isCredentialKey } from './credentialPairs';
 import { redactText } from './index';
+import { redactText as redactAtMaster } from './redactAt2143088.testUtils';
 import { redactText as redactAt7358 } from './redactAt7358ea4.testUtils';
 import { redactText as redactAtB65 } from './redactAtb65d244.testUtils';
 import { redactText as redactAtF2e } from './redactAtf2e5d2c.testUtils';
 
 /**
  * Old versus new: no value that redactText hid at an earlier commit of this branch (f2e5d2c, b65d244, 7358ea4) is
- * shown now.
+ * shown now, and none that master hid (2143088, the merge of #41) on the fixed shapes; on the random texts, at most 1
+ * in 10,000 against master (see the last test).
  * The texts are generated: credential values that hold another pair (nested JSON with or without a space after the
  * separator, Python and Go prints, YAML), flags whose value is an authentication scheme word, and random sequences of
  * keys, separators and value shapes (seeded, so a failure is reproducible).
@@ -19,11 +21,18 @@ const hiddenBefore = (text: string) =>
   !shown(t => redactAtB65(t, Infinity), text) ||
   (!deferredSince7358(text) && !shown(t => redactAt7358(t, Infinity), text));
 const regressions = (texts: string[]) => texts.filter(t => shown(redactText, t) && hiddenBefore(t));
+/** Texts whose secret master (2143088) hid and redactText shows. */
+const regressionsFromMaster = (texts: string[]) =>
+  texts.filter(t => shown(redactText, t) && !shown(u => redactAtMaster(u, Infinity), t));
 
 /**
- * The two classes that 7358ea4 hid and this branch shows since round 4, deferred to #46 with the operator's agreement:
- * a text that holds a credential element, and a scheme word at a line end with a credential key on the next line.
- * They are left out of the comparison with 7358ea4 only; f2e5d2c and b65d244 are compared on every text.
+ * Two classes left out of the comparison with 7358ea4 only (f2e5d2c and b65d244 are compared on every text): a text
+ * that holds a credential element, and a scheme word at a line end with a credential key on the next line. 7358ea4
+ * hid the rest of such a text after the element or the scheme word, whatever followed. The rules now read the element
+ * (its text, its attributes, a value that opens it) and the scheme word's credential on the next line, and stop
+ * there, so a later value that no rule names (`<secret> id = x`, an element text that holds a `<`) can show where
+ * 7358ea4 hid it by reading on. Those texts, about 0.2 % of the random ones, stay out of this comparison; the leak
+ * cases of both classes are in redactFollowup.test.ts.
  */
 const SCHEME_AT_LINE_END =
   /(?:bearer|basic|token|negotiate|digest|ntlm|oauth|apikey|sharedkey(?:lite)?|hawk|dpop|gnap|privatetoken|ssws|scram-sha-(?:1|256)|aws4-hmac-sha256)[ \t"'`]*\r?\n\s*([^\r\n]*)/giu;
@@ -132,11 +141,13 @@ describe('redactText against its earlier versions (old versus new)', () => {
     const texts = NESTED.flatMap(shape => OUTER.flatMap(a => INNER.map(i => shape(a, i))));
     expect(texts.length).toBeGreaterThan(5_000);
     expect(regressions(texts).slice(0, 10)).toEqual([]);
+    expect(regressionsFromMaster(texts).slice(0, 10)).toEqual([]);
   });
 
   it('a flag whose value is an authentication scheme word takes the credential after it', () => {
     const texts = FLAGGED.flatMap(shape => FLAGS.flatMap(f => SCHEMES.map(s => shape(f, s))));
     expect(regressions(texts).slice(0, 10)).toEqual([]);
+    expect(regressionsFromMaster(texts).slice(0, 10)).toEqual([]);
   });
 
   it('random sequences of keys, separators and values, the secret anywhere, nested values of 0 to 20 pairs', () => {
@@ -147,14 +158,21 @@ describe('redactText against its earlier versions (old versus new)', () => {
     // The classes deferred since 7358ea4 leave most texts in the comparison with it.
     expect(texts.filter(t => !deferredSince7358(t)).length).toBeGreaterThan(texts.length / 2);
     expect(regressions(texts).slice(0, 10)).toEqual([]);
+    // Against master, no class is left out. Master hid the rest of a text after a credential element or a scheme
+    // word at a line end, or after a key no rule of this branch reads the same way; the shapes that remain shown
+    // are generated ones, minimised in #46 to forms such as `pin:Bearer& pass, x:` (the value ends with `:`, read
+    // as a key) and `TOKEN=v<auth></x` (a closing tag of another name). Each class found is fixed and tested in
+    // redactFollowup.test.ts; this bound (4 of 60,000 at this commit) fails when a change shows more of them.
+    expect(regressionsFromMaster(texts).length).toBeLessThanOrEqual(6);
   });
 
   it.each([
-    [`{"auth": {"password": "${S}"}}`, '{"auth": <redacted>}}'],
-    [`{"credentials": {"client_secret": "${S}"}}`, '{"credentials": <redacted>}}'],
-    [`"session": {"token": "${S}"}`, '"session": <redacted>}'],
-    [`"auth": [{"token": "${S}"}]`, '"auth": <redacted>}]'],
-    [`{'auth': {'password': '${S}'}}`, "{'auth': <redacted>}}"],
+    // A bracketed value is read to its matching bracket (#46): the whole inner object is the value.
+    [`{"auth": {"password": "${S}"}}`, '{"auth": <redacted>}'],
+    [`{"credentials": {"client_secret": "${S}"}}`, '{"credentials": <redacted>}'],
+    [`"session": {"token": "${S}"}`, '"session": <redacted>'],
+    [`"auth": [{"token": "${S}"}]`, '"auth": <redacted>'],
+    [`{'auth': {'password': '${S}'}}`, "{'auth': <redacted>}"],
     [`secrets:\n  token: ${S}`, 'secrets:\n  <redacted>'],
     [`secrets: token: ${S}`, 'secrets: <redacted>'],
     [`auth: user=bob password=${S}`, 'auth: <redacted> password=<redacted>'],
@@ -175,8 +193,8 @@ describe('redactText against its earlier versions (old versus new)', () => {
 
   it.each([
     ['token={Zq7xW}', 'token=<redacted>'],
-    ['auth: {"user": "bob"}', 'auth: <redacted> "bob"}'],
-  ])('a value without an inner credential key is hidden as before: %j', (text, expected) => {
+    ['auth: {"user": "bob"}', 'auth: <redacted>'],
+  ])('a value without an inner credential key is hidden whole: %j', (text, expected) => {
     expect(redactText(text)).toBe(expected);
   });
 });
