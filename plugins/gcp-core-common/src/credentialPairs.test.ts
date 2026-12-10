@@ -1,10 +1,14 @@
 import { isCredentialKey, redactCredentialPairs, redactSchemes } from './credentialPairs';
 
-/** Milliseconds `fn` takes. */
+/** Milliseconds `fn` takes: the best of three runs (a busy machine slows a run, never all three). */
 function timed(fn: () => void): number {
-  const started = Date.now();
-  fn();
-  return Date.now() - started;
+  let best = Infinity;
+  for (let run = 0; run < 3; run++) {
+    const started = performance.now();
+    fn();
+    best = Math.min(best, performance.now() - started);
+  }
+  return best;
 }
 
 describe('credential pair rules on long input, without the cut of redactText (every rule linear)', () => {
@@ -45,8 +49,27 @@ describe('credential pair rules on long input, without the cut of redactText (ev
     ['credential element openers glued to values', 'pw=x<secret>'.repeat(N / 12)],
     ['user flags', '-u a:b '.repeat(N / 7)],
     ['brackets left open', 'pw=[{('.repeat(N / 6)],
+    ['named fields between escaped quotes', 'xval:pw name: pw \\"'.repeat(N / 19)],
+    ['keys followed by a comment, then an element, on one line', `${'pw: # }<auth> '.repeat(N / 15)}token\n`],
+    ['bracketed values, value fields and comments, on one line', `${'pw=[]value=pw: # '.repeat(N / 17)}\n  - `],
+    ['empty brackets glued to an element, then a key', '{ }<auth> pw={%3D'.repeat(N / 17)],
+    ['credential names as values', 'pw=sid pass[]=backup '.repeat(N / 21)],
   ])('%s: 500,000 characters', (_name, text) => {
     expect(timed(() => redactSchemes(redactCredentialPairs(text)))).toBeLessThan(2000);
+  });
+
+  it('the same text redacted twice, as two strings: each pass reads its own lines (no cache across texts)', () => {
+    const a = 'pw: # '.repeat(100_000);
+    const b = 'pw: # '.repeat(100_000);
+    expect(timed(() => {
+      redactCredentialPairs(a);
+      redactCredentialPairs(b);
+    })).toBeLessThan(2000);
+  });
+
+  it('a line end read in one text is not used for the next one', () => {
+    redactCredentialPairs(`password: # ${'c'.repeat(40)}`);
+    expect(redactCredentialPairs('password: # c\n  Zq7xW')).not.toContain('Zq7xW');
   });
 
   // At this size a rule that reads the rest of a run from every character of it (a start of a key not limited to

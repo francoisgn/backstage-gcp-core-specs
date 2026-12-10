@@ -4,10 +4,14 @@
  *
  * No pattern has a nested or ambiguous quantifier, and every rule reads the text from left to right, each part of it a
  * bounded number of times: linear time. A read that could go on to the end of the text from every key is bounded
- * instead, and fails closed past its bound (the whole run hidden, or the part left to another rule): a prose value
- * (PROSE_MAX), a bracketed value (BRACKET_MAX), a closing tag (CLOSE_MAX), a named field (FIELD_AFTER, FIELD_BEFORE),
- * the values read again inside a value (INNER_MAX). The line end is read once per line (lineEnd). redactText also cuts
- * its input before any rule; credentialPairs.test.ts and redactTime.test.ts hold a failing shape per rule.
+ * instead. Three bounds fail closed (past the bound, the whole run is hidden): a prose value (PROSE_MAX), the values
+ * read again inside a value (INNER_MAX), a key (KEY_MAX in redact.ts). The others fail open: past them the rule stops
+ * reading, and a value further on is hidden only if another rule reads it. As on master: a bracketed value
+ * (BRACKET_MAX: its first word is hidden, not the rest of the brackets), a closing tag (CLOSE_MAX: the element text is
+ * hidden up to its first child tag), a named field (FIELD_AFTER, FIELD_BEFORE: a value field further than that from
+ * the name is not read); and the opening tag or the text of a credential element met inside a value (TAG_MAX: read that
+ * far). The start and the end of a line are read once per line and pass (lineStart, lineEnd). redactText also cuts its
+ * input before any rule; credentialPairs.test.ts and redactTime.test.ts hold a failing shape per rule.
  * What is out of reach, on purpose, is listed in the comments of the rule it concerns.
  */
 
@@ -83,7 +87,7 @@ const GLUED_NAME = /(?:pass|pwd|pw|pswd|psw|auth|session|sig|sas|jwt|bearer)$/;
  * `my_bypass`), but a word glued in front still makes a credential (`bobsession` is `bob` + `session`).
  */
 const ORDINARY_WORD =
-  /^(?:compass|bypass|trespass|surpass|overpass|underpass|encompass|kansas|arkansas|possession|obsession|lowpass|highpass|bandpass|allpass|visas)$/;
+  /^(?:compass|bypass|trespass|surpass|overpass|underpass|encompass|kansas|arkansas|possession|obsession)$/;
 /**
  * Words after a credential name that say the key holds something about the credential, not the credential itself:
  * `tokenUrl`, `secret_name`, `sessionCount`, `password_policy`, `token_type`, `TOKEN_TTL`, `cookie_domain`. Any other
@@ -93,8 +97,6 @@ const ORDINARY_WORD =
  */
 const META_WORD =
   /^(?:urls?|uris?|endpoints?|names?|counts?|types?|kinds?|length|len|policy|policies|expiry|expires|expiration|expired|ttl|lifetime|age|timeout|duration|interval|files?|paths?|dir|location|domain|min|max|size|format|mode|fields?|label|prompt|required|enabled|disabled|errors?|status|versions?|scopes?|provider|source|store|manager|rotation|rotated|created|updated|at|date|time|changed|strength|rules?|regex|pattern|validation|valid|invalid|missing|limits?|state|issuer|audience|algorithm|alg|method|env|var|ref|secure|samesite|httponly|exists|present|last|set)$/;
-/** First words that make the key a count or a bound (`max_tokens`, `total_tokens`, `num_sessions`). */
-const COUNT_LEAD = /^(?:max|min|num|total|count|number)$/;
 
 /** `name` without its trailing digits (a loop: a pattern anchored at the end would start again at every digit). */
 function withoutDigits(name: string): string {
@@ -144,7 +146,6 @@ function namesCredential(words: string[]): boolean {
 export function isCredentialKey(key: string): boolean {
   const parts = fold(key).trim().split(/\s+/);
   const own = keyWords(parts[parts.length - 1]);
-  if (own.length > 1 && COUNT_LEAD.test(own[0])) return false;
   let words = keyWords(key);
   let ownLeft = own.length;
   // A last part that starts with a digit is a value written after a prose key (`password 2026-12-07T10`).
@@ -160,21 +161,28 @@ export function isCredentialKey(key: string): boolean {
   return false;
 }
 
-/** Plural credential names whose items are numbers (backup codes, PINs): a count of them is a number of 1 or 2 digits. */
-const NUMERIC_ITEMS = /(?:code|pin|otp|passcode)$/;
+/**
+ * Plural names whose count is logged and whose items are not themselves the value: model tokens, sessions, backup
+ * codes. The largest count kept readable: 5 digits (99,999), 2 for backup codes (a code is 6 digits or more).
+ */
+const COUNTED = /^(?:tokens|sessions|codes)$/;
 
 /**
- * Whether `value`, under the credential key `key`, is a count and not a secret: the key is a plural (`tokens`,
- * `sessions`, `prompt_tokens`, `backup codes`) and the value a whole number of at most 6 digits (2 for backup codes
- * and PINs, whose items are numbers). `sessions: 3`, `prompt_tokens=12`; `pins: 1234`, `token: 12` are still hidden.
+ * Whether `value`, under the credential key `key`, is a count and not a secret (operator decision
+ * `redaction.over-redaction`: kept readable only when the value decides, with a leak test under the same rule): the
+ * key ends with `tokens`, `sessions` or `codes`, no other word of it names a credential, and the value is a whole
+ * number of at most 5 digits (2 for codes). `prompt_tokens=12`, `sessions: 3`, `max_tokens: 4096`, `backup codes: 10`
+ * stay; `tokens: 123456` (an OTP-sized number), `otp_tokens: 12`, `passwords: 1234`, `pins: 12`, `token: 12` are hidden.
  */
 export function isCount(key: string, value: string): boolean {
   const words = keyWords(key);
   const last = words[words.length - 1] ?? '';
-  if (!/^\d{1,6}$/.test(value) || !last.endsWith('s') || last.endsWith('ss')) return false;
-  const singular = [...words.slice(0, -1), last.slice(0, -1)].join('_');
-  if (!isCredentialKey(singular)) return false;
-  return !NUMERIC_ITEMS.test(singular) || value.length <= 2;
+  if (!COUNTED.test(last) || !/^\d{1,5}$/.test(value)) return false;
+  const before = words.slice(0, -1);
+  if (last === 'codes' && (value.length > 2 || !/^(?:backup|recovery)$/.test(before[before.length - 1] ?? ''))) {
+    return false;
+  }
+  return !before.some(w => isCredentialKey(w));
 }
 
 /** A key character: a letter of any script, a digit, a mark, an invisible character, `_`, `.`, `-`. */
@@ -232,12 +240,12 @@ const BLANK = '(?:\\s|%20)';
  * (`password[]`, `user[password][0]`); the words just before it count too (see keyBefore). The separator: SEP after an
  * optional operator, repeated or followed by `>`/`|` (`:=`, `=>`, `==`, `: =`, `+=`, YAML `: >`), `(` before a quote
  * (`setPassword("…")`), or `,` before a quote (`map.put("password", "…")`, checked in strongPairs), white space around.
- * The match starts only at the start of a run of key characters, or right after a percent-encoded separator, whose
- * digits and letter are key characters (`a%3Dpass:x`, `q=a%3Dpassword%3Dx`), so each run is read at most twice:
+ * The match starts only at the start of a run of key characters, or right after a separator that ends with key
+ * characters (`a%3Dpass:x`, `q=a%3Dpassword%3Dx`, `a<-token=x`, `a\x3dpw:x`), so each run is read at most twice:
  * linear time.
  */
 const PAIR_HEAD = new RegExp(
-  `(?:(?<!${KC})|(?<=%(?:25)?3[aAdD]))(?:(?<=%)5[bB])?(${KC}+)` +
+  `(?:(?<!${KC})|(?<=${SEP}))(?:(?<=%)5[bB])?(${KC}+)` +
     `((?:${KEY_QUOTE})?(?:[\\])]|%5[dD])?(?:${KEY_QUOTE})?(?:${INDEX}){0,4}${BLANK}*` +
     `(?:${OPERATOR}?${SEP}(?:[ \\t]*(?:${SEP}|[>|][+-]?\\d?))*|\\((?=[ \\t]*\\\\*[${QUOTES}])|,(?=[ \\t]*\\\\*[${QUOTES}]))${BLANK}*)`,
   'gu',
@@ -283,28 +291,49 @@ const AFTER_QUOTE_END = /[\s,;&)}\]>]/u;
 const SCHEME_WORD =
   /(?:^|[^A-Za-z0-9_])(?:bearer|basic|token|negotiate|digest|ntlm|oauth|apikey|sharedkey(?:lite)?|hawk|dpop|gnap|privatetoken|ssws|scram-sha-(?:1|256)|aws4-hmac-sha256)[:=]?$/i;
 /**
- * A plain word, never a credential: letters with at most a capital first (`expired`, `Next`, at most 15 of them, a
- * random token is longer) or a short version number (`2`, `2.0`), with a closing punctuation mark.
+ * A plain word: letters with at most a capital first (`expired`, at most 15 of them) or a short version number (`2`,
+ * `2.0`), with a closing punctuation mark. Used only where the rules hide more than master did (a scheme word in a
+ * list): a plain word after a scheme word in free text is still hidden (`Bearer hunter`), as on master.
  */
 const PLAIN_WORD = /^(?:[A-Za-z][a-z]{0,14}|\d{1,3}(?:\.\d{1,3}){0,3})[.,;:!?]?$/;
 
-/** The last line read by lineEnd: a text, a start in it and the end of that start's line. */
-let lastLine = { text: '', from: 0, end: -1 };
+/**
+ * The last line read by lineEnd in the current pass: a start and the end of that start's line. Every pass over a text
+ * (the rule functions of this file) starts with newPass(), so the cache never compares texts: a text is the same
+ * object for the whole pass.
+ */
+let lastLine = { from: 0, end: -1 };
+/** The last index asked of lineStart in the current pass, and the start of its line. */
+let lastStart = { at: 0, start: 0 };
+function newPass(): void {
+  lastLine = { from: 0, end: -1 };
+  lastStart = { at: 0, start: 0 };
+}
 
 /**
  * End of the line that holds index `i` (the index of its `\r` or `\n`, or the end of the text). The last line read
- * is kept, so asking again from anywhere in it (one key after the other on a long line) does not read it again.
+ * in the pass is kept, so asking again from anywhere in it (one key after the other on a long line) does not read it
+ * again.
  */
 function lineEnd(text: string, i: number): number {
-  if (text === lastLine.text && i >= lastLine.from && i <= lastLine.end) return lastLine.end;
+  if (i >= lastLine.from && i <= lastLine.end) return lastLine.end;
   let k = i;
   while (k < text.length && text[k] !== '\n' && text[k] !== '\r') k++;
-  lastLine = { text, from: i, end: k };
+  lastLine = { from: i, end: k };
   return k;
 }
 
-/** Start of the line that holds index `i`. */
+/**
+ * Start of the line that holds index `i`. Asked from left to right in a pass (one key after the other), it reads on
+ * from the index asked last, so a long line is read once (linear time); asked further left, it reads back.
+ */
 function lineStart(text: string, i: number): number {
+  if (i >= lastStart.at) {
+    let start = lastStart.start;
+    for (let k = lastStart.at; k < i; k++) if (text[k] === '\n' || text[k] === '\r') start = k + 1;
+    lastStart = { at: i, start };
+    return start;
+  }
   let k = i;
   while (k > 0 && text[k - 1] !== '\n' && text[k - 1] !== '\r') k--;
   return k;
@@ -313,18 +342,18 @@ function lineStart(text: string, i: number): number {
 /**
  * End of the quoted part opened at `open` (a quote preceded by `level` backslashes, `\"` inside a JSON string): the
  * first closing quote preceded by exactly `level` backslashes, or, for a plain quote, by an even number of them (`\"`
- * inside is part of the value). An unclosed quote runs to the end of the line.
+ * inside is part of the value). An unclosed quote runs to the end of the line, or to `max` when it comes first.
  */
-function quotedEnd(text: string, open: number, level: number): number {
+function quotedEnd(text: string, open: number, level: number, max = text.length): number {
   const closers = CLOSERS[text[open]];
   let slashes = 0;
-  for (let i = open + 1; i < text.length; i++) {
+  for (let i = open + 1; i < max; i++) {
     const c = text[i];
     if (c === '\r' || c === '\n') return i;
     if (closers.includes(c) && (level ? slashes === level : slashes % 2 === 0)) return i + 1;
     slashes = c === '\\' ? slashes + 1 : 0;
   }
-  return text.length;
+  return max;
 }
 
 /**
@@ -379,7 +408,7 @@ const QUOTE_PREFIX = /^(?:[\p{L}\p{N}_.:]{0,64}\()*[\p{L}@$]{0,2}$/u;
 /**
  * End of the value that starts at `start`: an optional YAML tag, anchor or list mark (`!secret `, `&anchor `, `- `),
  * then a bracketed value read to its matching bracket on the line (`["a", "b"]`, `(a b)`), and a word read to the
- * next white space (the word goes on after the bracket unless a delimiter follows). A quote opens a quoted part, read to its closing quote (spaces included), at the start of the word,
+ * next white space (glued text after the bracket goes on with the word, unless it only closes: `[]}x` is one value). A quote opens a quoted part, read to its closing quote (spaces included), at the start of the word,
  * after a literal prefix or a call (QUOTE_PREFIX) or right after another quoted part; elsewhere it is a character of
  * the word (`abc"def`). An encoded quote opens one the same way (`&quot;a b&quot;`). After a quoted part the word goes
  * on unless a delimiter follows (`""abc`, `b"abc"`, `String("a b")` are one value; `"a","b"` is not), or the part is
@@ -397,12 +426,20 @@ function valueEnd(text: string, start: number): number {
   // Bracketed values read whole, one after the other (`[]{…}`); text glued after them goes on as a plain word.
   for (let close = bracketEnd(text, i); close > 0; close = bracketEnd(text, i)) {
     i = close;
-    if (i >= text.length || AFTER_QUOTE_END.test(text[i])) return i;
+    // Glued text goes on with the value up to white space (`{"a":1},x`, `[]}x`), as before #46, unless it is only
+    // closing brackets, quotes and commas (`{"a": {"b": 1}}`, `{…}, "user"`).
+    let k = i;
+    while (k < text.length && /[\]})"'`,;]/u.test(text[k])) k++;
+    if (k >= text.length || /\s/u.test(text[k])) return i;
   }
   let afterQuote = false;
   while (i < text.length && !/\s/u.test(text[i])) {
     // A credential element opened inside the word ends it (`x=1<auth>…`): the element rule reads that element.
-    if (text[i] === '<' && i > wordStart && opensCredentialElement(text, i)) break;
+    if (text[i] === '<' && i > wordStart) {
+      const stop = elementStop(text, i);
+      if (stop === i) break;
+      if (stop > i) return stop;
+    }
     let slashes = 0;
     while (text[i + slashes] === '\\') slashes++;
     const canOpen = afterQuote || (i - wordStart <= 200 && QUOTE_PREFIX.test(text.slice(wordStart, i)));
@@ -424,10 +461,34 @@ function valueEnd(text: string, start: number): number {
 }
 
 /**
+ * Whether a value word names a credential by its last letters, whatever is before them or after them: punctuation,
+ * digits, a `name:` part, another word glued (`pw2`, `token—`, `3Token`, `val:pw`, `x"secret`, `e3Bearer`). Such a value is read as a key in prose, and takes the word after it. One
+ * word only, or a bracketed or quoted one (`[ "session "]`): two words (`Basic 1`, after a scheme word) are not a name.
+ */
+function valueNamesCredential(word: string): boolean {
+  if (word.length > WORD_MAX || (/\s/u.test(word) && !/^[[{("'`]/u.test(word))) return false;
+  const core = /\p{L}+(?=[^\p{L}]*$)/u.exec(word)?.[0] ?? '';
+  return core !== '' && isCredentialKey(core);
+}
+
+/**
+ * Whether the last letters of `word` and the first of `next` name a credential together (`backup code`, `pass hash`),
+ * and not `next` alone or as a pair of its own (`bob password=x`: the pair rule reads it).
+ */
+function namesWithNext(word: string, next: string): boolean {
+  const a = /\p{L}+$/u.exec(word)?.[0] ?? '';
+  const b = /^\p{L}+/u.exec(next)?.[0] ?? '';
+  if (a === '' || b === '' || a.length + b.length > WORD_MAX || /[:=]/.test(next) || isCredentialKey(b)) return false;
+  return isCredentialKey(`${a} ${b}`);
+}
+
+/**
  * Whether `word` names a credential key by itself, written as a key: a bare name, a flag or a tag, letters only
  * (`password`, `--pw`, `<token>`, `DB_PASSWORD:`); a word with digits is more likely a value (`mypass123`).
  */
 function keyWord(word: string): boolean {
+  // Longer than a key and its marks: not a key, and not read (a long value costs nothing here).
+  if (word.length > 2 * WORD_MAX) return false;
   const core = word.replace(/^(?:--?|<\/?|\\*["'`])/, '').replace(/(?:["'`]|[>:=])+$/, '');
   return core.length <= WORD_MAX && /^\p{L}[\p{L}_.-]*$/u.test(core) && isCredentialKey(core);
 }
@@ -439,25 +500,28 @@ function keyWord(word: string): boolean {
  * the credential on the next line). The value is read without its trailing white space: an unclosed quoted value runs
  * to the line end, blanks included (`sid='Bearer ` then the credential on the next line). The next word is read whole,
  * quotes included (`token: Basic "a b"`). It is not taken when it is a credential key (`token: Bearer` then
- * `password x` on the next line: the rules read that pair), or, across a line end, a plain word (`Next paragraph`).
+ * `password x` on the next line: the rules read that pair).
  * Each word is read once (linear time).
  */
 function schemeValueEnd(text: string, start: number, end: number): number {
-  let from = start;
   let to = end;
-  while (to > from && SCHEME_WORD.test(text.slice(from, to).trimEnd())) {
+  let scheme = end > start && SCHEME_WORD.test(text.slice(start, end).trimEnd());
+  while (scheme) {
     let next = to;
     while (next < text.length && /\s/u.test(text[next])) next++;
     if (next >= text.length) break;
     const after = wordEndBeforeElement(text, next);
     const word = text.slice(next, after);
-    if (!SCHEME_WORD.test(word)) {
-      // A key (`Bearer password=x`) or `is` (`token is x`, prose read by weakPairs) is not a credential.
-      if (keyWord(word) || /^(?:is|was)$/.test(word)) break;
-      if (/[\r\n]/.test(text.slice(to, next)) && PLAIN_WORD.test(word)) break;
+    // A dash or an arrow between the scheme word and its credential is taken with it (`Bearer - x`).
+    if (/^[-–—=:|>]+$/.test(word)) {
+      to = after;
+      continue;
     }
-    from = next;
+    // A key (`Bearer password=x`) or `is` (`token is x`, prose read by weakPairs) is not a credential.
+    if (!SCHEME_WORD.test(word) && (keyWord(word) || /^(?:is|was)$/.test(word))) break;
     to = after;
+    // A credential that is itself a scheme word or a credential name takes the word after it too (`Bearer& pass, x`).
+    scheme = SCHEME_WORD.test(word.trimEnd()) || valueNamesCredential(word);
   }
   return to;
 }
@@ -502,10 +566,101 @@ function opensCredentialElement(text: string, i: number): boolean {
   return m !== null && !/\d/.test(m[1]) && isCredentialKey(m[1]);
 }
 
+/** How far the end of an opening tag is looked for (see elementTakesValue). */
+const TAG_MAX = 512;
+
+/** End (`>`) of the opening tag of a credential element at `i` within TAG_MAX characters, else -1. */
+function tagEnd(text: string, i: number): number {
+  if (!opensCredentialElement(text, i)) return -1;
+  const open = text.indexOf('<', i);
+  let k = open + 1;
+  while (k < text.length && k - open <= TAG_MAX && text[k] !== '<' && text[k] !== '>') k++;
+  return text[k] === '>' ? k : -1;
+}
+
+/**
+ * Where the text of an element whose opening tag ends at `k` stops: the first character matching `stop` within TAG_MAX
+ * characters, a value already replaced (`<redacted>`) read as text, as the element rule reads it.
+ */
+function elementTextStop(text: string, k: number, stop: RegExp): number {
+  let j = k + 1;
+  while (j < text.length && j - k <= TAG_MAX) {
+    if (text.startsWith(R, j)) j += R.length;
+    else if (stop.test(text[j])) break;
+    else j++;
+  }
+  return j;
+}
+
+/**
+ * Whether a credential element opens at `i` with text on its line (its opening tag ends within TAG_MAX characters, a
+ * non-blank text follows up to the line end or a closing tag): a word stops there and the element rule hides that text.
+ */
+function opensElement(text: string, i: number): boolean {
+  const k = tagEnd(text, i);
+  if (k < 0) return false;
+  const j = elementTextStop(text, k, /[<\n]/);
+  return text.slice(k + 1, j).trim() !== '' && (text[j] !== '<' || text[j + 1] === '/');
+}
+
+/**
+ * Where a word stops at a credential element opened inside it at `i`: `i` when the element rule reads that element
+ * (opensElement); when it cannot (`{ }<auth> x<`, `}<auth>` then the text on the next line), the word takes the text
+ * that element would hold, up to the next `<` within TAG_MAX characters of its tag, or the line end when that `<` does
+ * not close it (fails closed); -1 for any other `<`.
+ */
+function elementStop(text: string, i: number): number {
+  if (opensElement(text, i)) return i;
+  const k = tagEnd(text, i);
+  if (k < 0) return -1;
+  const j = elementTextStop(text, k, /</);
+  // A `<` that does not close it (`<auth><x`): the rest of the line too.
+  return text[j] === '<' && text[j + 1] !== '/' ? Math.max(j, lineEnd(text, j)) : j;
+}
+
+/**
+ * Whether a value at `i` is left to the element rule: it opens a credential element (opensCredentialElement) whose
+ * opening tag ends within TAG_MAX characters, and whose text that rule reads whole (elementTextEnd): up to its closing
+ * tag, non-blank, without a child element and not glued to the text after it, or, without one, up to the end of the text, non-blank. Otherwise the
+ * value is hidden by the rule that reads it.
+ */
+function elementTakesValue(text: string, i: number): boolean {
+  const k = tagEnd(text, i);
+  if (k < 0) return false;
+  OPEN_TAG_AT.lastIndex = i;
+  const close = closingTag(text, OPEN_TAG_AT.exec(text)?.[1] ?? '', k + 1);
+  if (close >= 0) {
+    const shut = text.indexOf('>', close);
+    const glued = shut >= 0 && shut + 1 < text.length && !/[\s<]/u.test(text[shut + 1]);
+    return !glued && text.slice(k + 1, close).trim() !== '' && !text.slice(k + 1, close).includes('<');
+  }
+  // No closing tag: the element rule reads the text up to the next `<`; it must hold something, and no `<` follow.
+  let j = k + 1;
+  while (j < text.length && j - k <= TAG_MAX && text[j] !== '<') j++;
+  return text[j] !== '<' && text.slice(k + 1, j).trim() !== '';
+}
+
+/**
+ * End of a pair value at `start`: `start` when the element rule reads it (elementTakesValue), the end of the line
+ * when it opens a credential element that rule cannot read (`<auth>1<x`, `<token> <x`: fails closed), past it the
+ * credential after a scheme word at that line end, else -1.
+ */
+function elementValueEnd(text: string, start: number): number {
+  if (!opensCredentialElement(text, start)) return -1;
+  if (elementTakesValue(text, start)) return start;
+  const end = lineEnd(text, start);
+  return Math.max(end, schemeValueEnd(text, text.indexOf('<', start) + 1, end));
+}
+
 /** End of the word at `start` (wordEnd), before a credential element opened inside it (`bob","<secret>`). */
 function wordEndBeforeElement(text: string, start: number): number {
   const end = wordEnd(text, start);
-  for (let k = start + 1; k < end; k++) if (text[k] === '<' && opensCredentialElement(text, k)) return k;
+  for (let k = start + 1; k < end; k++) {
+    if (text[k] !== '<') continue;
+    const stop = elementStop(text, k);
+    if (stop === k) return k;
+    if (stop > k) return Math.max(end, stop);
+  }
   return end;
 }
 
@@ -523,16 +678,19 @@ const INNER_MAX = 8;
 const OPENING_ONLY = /^[\s{[(\\"'`]*$/;
 /** A part of a value, replaced unless it is only opening punctuation. */
 const hidden = (part: string) => (OPENING_ONLY.test(part) ? part : R);
-/** A whole number at the start of a value, ended by a delimiter (`12`, `12,` in compact JSON). */
-const LEADING_NUMBER = /\d{1,7}(?=[\s,;&)}\]]|$)/y;
+/**
+ * A whole number at the start of a value, ended by a delimiter (`12`, `12,"x"` in compact JSON); not a number glued
+ * to more text by a comma (`2,x1`: the value goes on).
+ */
+const LEADING_NUMBER = /\d{1,7}(?=[\s;&)}\]]|,(?=[\s"']|$)|$)/y;
 
 /**
  * End of the value of the credential pair whose key `key` starts at `keyStart` and whose separator `sep` ends at
  * `start`; `start` when there is none. A comment after the separator (`password: # x`) or a line end in it moves the
- * value to the lines below: a block indented under the key is read whole (blockEnd). A value that opens a credential
- * element is left to the element rule. When `outer`, a value that holds no secret is left as it is: a count under a
- * plural key (isCount), a Google resource name of two collections or more (`projects/p/secrets/s`). A value that is
- * itself a credential name followed by a prose value (`pw=pw x1y`) takes that value too.
+ * value to the lines below: a block indented under the key is read whole (blockEnd); with no such block, a `#` right
+ * after the separator starts the value (`password: #x1`). A value that opens a credential
+ * element is left to the element rule. When `outer`, a count under a plural key is left as it is (isCount). A value
+ * that is itself a credential name followed by a prose value (`pw=pw x1y`) takes that value too.
  */
 function pairValueEnd(text: string, key: string, keyStart: number, sep: string, start: number, outer: boolean): number {
   let from = start;
@@ -545,25 +703,49 @@ function pairValueEnd(text: string, key: string, keyStart: number, sep: string, 
   if (crossed) {
     const block = blockEnd(text, keyStart, from);
     if (block > from) return schemeValueEnd(text, from, block);
-    if (from !== start) return start;
+    // No block under the key: the `#` starts the value itself (`password: #x1`), read as any other (fails closed).
   }
-  if (opensCredentialElement(text, start)) return start;
+  const element = elementValueEnd(text, start);
+  if (element >= 0) return element;
   if (outer) {
     LEADING_NUMBER.lastIndex = start;
     const number = LEADING_NUMBER.exec(text);
     if (number && isCount(key, number[0])) return start;
   }
   let end = trailingProseKey(text, start, valueEnd(text, start));
-  if (outer && end > start) {
-    const word = text.slice(start, end).replace(/^\\*["'`]|\\*["'`]?[.,;]?$/g, '');
-    if (isResourceName(word) && word.split('/').length >= 4) return start;
-    if (keyWord(text.slice(start, end))) {
-      WEAK_SEP.lastIndex = end;
-      if (WEAK_SEP.test(text)) {
-        const next = WEAK_SEP.lastIndex;
-        const after = wordEnd(text, next);
-        if (after > next && secretShaped(text.slice(next, after))) end = after;
-      }
+  if (outer && end > start) end = afterNamedValue(text, start, end);
+  return end;
+}
+
+/**
+ * End of the value `text[start, end)` with the words a prose key in it takes: a value that names a credential is a
+ * prose key, it takes the word after it, and so on while the word taken names one too (`pw=sid >auth x`), alone or with
+ * the word after it (`pass[]=backup code x`). At most INNER_MAX words, each read once.
+ */
+function afterNamedValue(text: string, start: number, valueTo: number): number {
+  let end = valueTo;
+  let word = text.slice(start, end);
+  let names = keyWord(word) || valueNamesCredential(word);
+  for (let taken = 0; taken < INNER_MAX; taken++) {
+    WEAK_SEP.lastIndex = end;
+    if (!WEAK_SEP.test(text)) break;
+    const next = WEAK_SEP.lastIndex;
+    const after = wordEndBeforeElement(text, next);
+    const nextWord = text.slice(next, after);
+    if (after <= next || elementTakesValue(text, next) || keyWord(nextWord) || /[:=]$/.test(nextWord)) break;
+    // After a prose separator (`is`, `->`), only a word written like a secret (`pw is x1`; `password is required`).
+    if (/\b(?:is|was)\b|->|=>|→/u.test(text.slice(end, next)) && !secretShaped(nextWord)) break;
+    if (names) {
+      // A scheme word taken this way takes its credential too (`[Bearer" name:Basic x`).
+      end = schemeValueEnd(text, next, after);
+      word = nextWord;
+      names = valueNamesCredential(word);
+    } else if (namesWithNext(word, nextWord)) {
+      end = after;
+      word = nextWord;
+      names = true;
+    } else {
+      break;
     }
   }
   return end;
@@ -608,6 +790,7 @@ const CALL_BEFORE = /\(\s*\\*["'`]$/;
  * a bounded number of times, linear time.
  */
 function strongPairs(text: string): string {
+  newPass();
   let out = '';
   // The text before `last` is written; the value being replaced is `[last, valueTo)`, empty when valueTo <= last.
   let last = 0;
@@ -617,7 +800,7 @@ function strongPairs(text: string): string {
   for (let m = PAIR_HEAD.exec(text); m; m = PAIR_HEAD.exec(text)) {
     const keyStart = m.index + m[0].length - m[1].length - m[2].length;
     const key = keyBefore(text, keyStart, keyStart + m[1].length);
-    // The scan goes on right after the separator: a later key is still seen.
+    // The scan goes on right after the separator: a later key is still seen, also glued to it (`a<-token=x`).
     if (!isCredentialKey(key)) continue;
     if (/,(?:\s|%20)*$/.test(m[2]) && !CALL_BEFORE.test(text.slice(Math.max(0, keyStart - 16), keyStart))) continue;
     const start = PAIR_HEAD.lastIndex;
@@ -668,7 +851,8 @@ function recordEnd(text: string, from: number, to: number): number {
   for (let i = from; i < to; ) {
     const c = text[i];
     if (c === '}' || c === '>') return i;
-    i = c === '"' || c === "'" ? quotedEnd(text, i, 0) : i + 1;
+    // The quoted part is read up to `to` at most: a record costs FIELD_AFTER characters (linear time).
+    i = c === '"' || c === "'" ? quotedEnd(text, i, 0, to) : i + 1;
   }
   return to;
 }
@@ -682,6 +866,7 @@ function recordEnd(text: string, from: number, to: number): number {
  * the previous named field and at most FIELD_BEFORE characters back. Each record is read a bounded number of times.
  */
 function namedPairs(text: string): string {
+  newPass();
   const heads: Array<{ start: number; end: number; credential: boolean }> = [];
   FIELD_HEAD.lastIndex = 0;
   for (let m = FIELD_HEAD.exec(text); m; m = FIELD_HEAD.exec(text)) {
@@ -709,8 +894,9 @@ function namedPairs(text: string): string {
       const at = from + v.index;
       if (at >= head.start && at < head.end) continue;
       const start = from + VALUE_FIELD.lastIndex;
-      const end = trailingProseKey(text, start, valueEnd(text, start));
-      if (end === start || start < done) continue;
+      const valueTo = trailingProseKey(text, start, valueEnd(text, start));
+      if (valueTo === start || start < done) continue;
+      const end = afterNamedValue(text, start, valueTo);
       spans.push([start, end]);
       done = end;
       VALUE_FIELD.lastIndex = end - from;
@@ -783,9 +969,10 @@ function elementTextEnd(text: string, name: string, from: number, stop: number):
  * rule runs after the pair rules, so that a pair inside the element keeps its whole value hidden, also one that starts
  * with `<` (`<auth>password: <x></auth>`); a value they replaced does not end the text
  * (`<password>pin=<redacted> x</password>`). Out of reach: an element without its closing tag whose text holds a `<`
- * (`<pw>b<x`): that `<` reads as the next tag.
+ * (`<pw>b<x`), unless it is the value of a credential pair (elementTakesValue).
  */
 function elements(text: string): string {
+  newPass();
   let out = '';
   let last = 0;
   ELEMENT.lastIndex = 0;
@@ -895,6 +1082,7 @@ function proseValueEnd(text: string, start: number, end: number): number {
  * whole and read once, so each key costs at most PROSE_MAX characters: linear time.
  */
 function weakPairs(text: string): string {
+  newPass();
   let out = '';
   let last = 0;
   KEY_RUN.lastIndex = 0;
@@ -903,7 +1091,13 @@ function weakPairs(text: string): string {
     WEAK_SEP.lastIndex = KEY_RUN.lastIndex;
     if (!WEAK_SEP.test(text)) continue;
     const start = WEAK_SEP.lastIndex;
-    if (opensCredentialElement(text, start)) continue;
+    const element = elementValueEnd(text, start);
+    if (element === start) continue;
+    if (element > start) {
+      out += text.slice(last, start) + R;
+      last = KEY_RUN.lastIndex = element;
+      continue;
+    }
     let wordTo = wordEnd(text, start, PROSE_MAX);
     if (wordTo < 0) {
       wordTo = schemeValueEnd(text, start, wordEnd(text, start));
@@ -912,7 +1106,7 @@ function weakPairs(text: string): string {
       continue;
     }
     for (let k = start + 1; k < wordTo; k++) {
-      if (text[k] === '<' && opensCredentialElement(text, k)) {
+      if (text[k] === '<' && opensElement(text, k)) {
         wordTo = k;
         break;
       }
@@ -924,6 +1118,9 @@ function weakPairs(text: string): string {
     const end = trailingProseKey(text, start, schemeValueEnd(text, start, wordTo));
     out += text.slice(last, start) + R;
     last = KEY_RUN.lastIndex = end;
+    // A value that ends with a credential name (`secret—val:pw x`): the scan reads that name again, as a key.
+    const name = /\p{L}+(?=[^\p{L}\s]*$)/u.exec(text.slice(start, end));
+    if (name && name.index > 0 && valueNamesCredential(text.slice(start, end))) KEY_RUN.lastIndex = start + name.index;
   }
   return out + text.slice(last);
 }
@@ -931,23 +1128,29 @@ function weakPairs(text: string): string {
 /**
  * A user and password given to a command-line flag (`curl -u bob:x`, `--user bob:x`, `--proxy-user bob:x`): the part
  * after the first `:` is replaced, unless both parts are numbers (`docker run -u 1000:1000`, a user and group id).
- * `sshpass -p x`: the word after `-p`.
+ * `sshpass -p x`: the word after `-p`. This rule runs after the others, so a credential name there that starts a pair
+ * of its own (`sshpass -p pw: x`) has its value read first; a part already replaced is left as it is. A quoted
+ * `sshpass -p` value is read first, whole (`sshpass -p'a b'`).
  */
-const USER_FLAG = /(?<![\w-])(?:(?:-u|-U|--user|--proxy-user|--basic-auth)(?:[ \t]+|=)(?!-)([^\s:@]+):(\S+)|sshpass[ \t]+-p[ \t]*)/gu;
+const USER_FLAG = /(?<![\w-])(?:(?:-u|-U|--user|--proxy-user|--basic-auth)(?:[ \t]+|=)(?!-)([^\s:@]+):(\S+)|sshpass[ \t]+-p(?![\p{L}-])[ \t]*)/gu;
 
-function userFlags(text: string): string {
+function userFlags(text: string, quotedOnly = false): string {
+  newPass();
   let out = '';
   let last = 0;
   USER_FLAG.lastIndex = 0;
   for (let m = USER_FLAG.exec(text); m; m = USER_FLAG.exec(text)) {
     let start = USER_FLAG.lastIndex;
     let end = start;
+    if (quotedOnly !== (m[1] === undefined && /["'`]/.test(text[start] ?? ''))) continue;
     if (m[1] === undefined) {
-      end = wordEnd(text, start);
+      end = schemeValueEnd(text, start, Math.max(valueEnd(text, start), wordEnd(text, start)));
     } else if (!(/^\d+$/.test(m[1]) && /^\d+$/.test(m[2]))) {
+      // The password, read as a value: a quoted part whole, a scheme word with its credential (`-u bob:Bearer x`).
       start = end - m[2].length;
+      end = schemeValueEnd(text, start, Math.max(end, wordEnd(text, start)));
     }
-    if (end === start) continue;
+    if (end === start || text.startsWith(R, start)) continue;
     out += text.slice(last, start) + R;
     last = USER_FLAG.lastIndex = end;
   }
@@ -956,7 +1159,7 @@ function userFlags(text: string): string {
 
 /** Every credential pair of the text, with its value replaced (see the rules above). */
 export function redactCredentialPairs(text: string): string {
-  return elements(weakPairs(strongPairs(namedPairs(userFlags(text)))));
+  return userFlags(elements(weakPairs(strongPairs(namedPairs(userFlags(text, true))))));
 }
 
 /** Auth-params (RFC 9110 §11.4): `name=value` or `name="value"`, separated by commas. */
@@ -996,10 +1199,12 @@ const OTHER_SCHEME = new RegExp(
 /**
  * A credential that itself ends with a scheme word (`Bearer "Bearer` then the credential on the next line) takes the
  * word after it too, as a pair value does (see schemeValueEnd): the search goes on after it, so it would not be seen.
- * Only a credential written like one counts: a plain word or a version number after the scheme word is text
- * (`Bearer token expired`, `Hawk eye`, `OAuth 2.0 client`), and so is a scheme word in a list (`["Basic", "Bearer"]`).
+ * Any word after a scheme word is hidden, a plain one too (`Bearer hunter`, `Bearer token expired` loses `token`: the
+ * safe side). In a list (`"Bearer", "x"`), a form master did not read, a quoted plain word is kept (`["Basic",
+ * "Bearer"]`).
  */
 export function redactSchemes(text: string): string {
+  newPass();
   let out = '';
   let last = 0;
   SCHEME.lastIndex = 0;
@@ -1007,7 +1212,7 @@ export function redactSchemes(text: string): string {
     const credentialStart = m.index + m[1].length + m[2].length;
     const credential = text.slice(credentialStart, SCHEME.lastIndex);
     const list = m[2].includes(',');
-    if (PLAIN_WORD.test(list ? credential.slice(1, -1) : credential)) {
+    if (list && PLAIN_WORD.test(credential.slice(1, -1))) {
       SCHEME.lastIndex = m.index + m[1].length;
       continue;
     }

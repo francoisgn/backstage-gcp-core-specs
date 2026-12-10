@@ -213,13 +213,6 @@ describe('authentication schemes: encoded or invisible blank, a list, more schem
   });
 
   it.each([
-    'Basic plan',
-    'Bearer token expired',
-    'Bearer token is invalid for user bob',
-    'Hawk eye',
-    'ApiKey missing',
-    'Expected OAuth 2 access token',
-    'OAuth 2.0 client not found',
     'AWS region eu-west-1',
     'Mac address 00:11:22:33:44:55',
     'Key rotated',
@@ -227,8 +220,25 @@ describe('authentication schemes: encoded or invisible blank, a list, more schem
     'schemes: ["Basic", "Bearer"]',
   ])('%j stays as it is', text => keeps(text));
 
-  it('a scheme word value does not take the first word of the next paragraph', () => {
-    expect(redactText('token: Bearer\n\n\nNext paragraph')).toBe('token: <redacted>\n\n\nNext paragraph');
+  // Any word after a scheme word is hidden, a plain one too, as on master (operator decision
+  // `redaction.over-redaction`): a credential can be a plain word (`Bearer hunter`).
+  it.each([
+    ['Basic plan', 'Basic <redacted>'],
+    ['Bearer token expired', 'Bearer <redacted>'],
+    ['Bearer token is invalid for user bob', 'Bearer <redacted> is invalid for user bob'],
+    ['Hawk eye', 'Hawk <redacted>'],
+    ['ApiKey missing', 'ApiKey <redacted>'],
+    ['OAuth 2.0 client not found', 'OAuth <redacted> client not found'],
+    ['token: Bearer\n\n\nNext paragraph', 'token: <redacted> paragraph'],
+  ])('a plain word after a scheme word is hidden, as on master: %j', (text, out) => {
+    expect(redactText(text)).toBe(out);
+  });
+
+  it.each([
+    `Bearer hunter`, `Token abcdefgh`, `ApiKey changeme`, `Basic Passw`, `Bearer changeme\nx`, `token: Bearer\nhunter`,
+    `Bearer token\n{${S}`, `token token\n>${S}`, `pin:Bearer; cookie, ${S}`,
+  ])('%j hides the word after the scheme word', text => {
+    expect(redactText(text)).not.toMatch(/Zq7xW|hunter|abcdefgh|changeme|Passw/);
   });
 });
 
@@ -243,9 +253,8 @@ describe('key shapes: credential word first, version suffixes, more names', () =
   });
 
   const NOT_KEYS = ['TOKEN_TTL', 'token_url', 'tokenUrl', 'password_policy', 'secret_name', 'session_timeout', 'token_expiry',
-    'api_key_name', 'password_length', 'max_tokens', 'total_tokens', 'tokenizer', 'secret_version', 'auth_provider',
-    'token_endpoint', 'token_type', 'sessionCount', 'password_min_length', 'lowpass', 'highpass',
-    'visas'];
+    'api_key_name', 'password_length', 'tokenizer', 'secret_version', 'auth_provider',
+    'token_endpoint', 'token_type', 'sessionCount', 'password_min_length'];
   it.each(NOT_KEYS)('%s is not a credential key', key => {
     expect(isCredentialKey(key)).toBe(false);
   });
@@ -257,9 +266,22 @@ describe('key shapes: credential word first, version suffixes, more names', () =
     'api_key_name: ci',
     'max_tokens: 100',
     'token_type: Bearer',
-    'lowpass: 20Hz',
-    'visas: 3',
   ])('%j stays as it is', text => keeps(text));
+
+  // A key is never ruled out by a count word or an ordinary word ending with a credential name: master hides these, and
+  // only the value can tell a count (isCount). Operator decision `redaction.over-redaction`.
+  it.each([
+    `max_token: ${S}`, `MAX_PASSWORD=${S}`, `total_secret: "${S}"`, `<minPassword>${S}</minPassword>`, `number_pin: ${S}`,
+    `max_tokens: ${S}`, `total_tokens=${S}`, `lowpass: ${S}`, `visas: ${S}`,
+  ])('a count word or an ordinary-looking word before a credential name keeps the value hidden: %j', text => hides(text));
+
+  it('redactValue hides a string under a count-like key', () => {
+    expect(redactValue({ total_secret: S, max_token: S, max_tokens: S })).toEqual({
+      total_secret: '<redacted>',
+      max_token: '<redacted>',
+      max_tokens: '<redacted>',
+    });
+  });
 });
 
 describe('command lines: user and password flags', () => {
@@ -356,12 +378,11 @@ describe('an empty quoted value glued to more text', () => {
 
 describe('ordinary log text that holds no secret stays readable', () => {
   it.each([
-    'KMS key: projects/p/locations/l/keyRings/r/cryptoKeys/k',
-    'secret: projects/p1/secrets/db-1',
-    '"secret": "projects/p1/secrets/db-1/versions/3"',
     'Secret [projects/p1/secrets/s] not found',
     'max_tokens: 100',
+    'max_tokens: 4096',
     'prompt_tokens=12',
+    'prompt_tokens: 99999',
     'sessions: 3 active',
     'backup codes: 10 remaining',
     '{"usage":{"prompt_tokens":12,"completion_tokens":40}}',
@@ -370,28 +391,119 @@ describe('ordinary log text that holds no secret stays readable', () => {
   it.each([
     `password: aa/${S}`,
     `secret: projects/${S}`,
+    `token: projects/p/secrets/s/versions/${S}`,
+    `KMS key: projects/p/locations/l/keyRings/r/cryptoKeys/${S}`,
     `backup codes: 12345678`,
     `recovery_codes=123456`,
     `pins: 1234`,
+    `passwords: 123456`,
+    `secrets=4242`,
+    `credentials: 1234`,
+    `api_keys=123456`,
+    `{"tokens":123456}`,
+    `tokens: 123456`,
+    `prompt_tokens: 123456`,
+    `otp_tokens: 12`,
+    `tokens:2,${S}`,
   ])('a value that only looks like a resource name or a count is still hidden: %j', text => {
-    expect(redactText(text)).not.toMatch(/Zq7xW|12345678|123456|1234/);
+    expect(redactText(text)).not.toMatch(/Zq7xW|12345678|123456|4242|1234|: 12$/);
   });
 
-  it('redactValue keeps a count under a plural credential key, and hides a string there', () => {
-    expect(redactValue({ prompt_tokens: 12, sessions: 3, tokens: 'abc' })).toEqual({
+  it('a backup code count has at most 2 digits: a longer number is a code', () => {
+    expect(redactText('backup codes: 123')).toBe('backup codes: <redacted>');
+    expect(redactText('recovery codes: 999')).toBe('recovery codes: <redacted>');
+  });
+
+  it('a resource name under a credential key is hidden, as on master (the value decides nothing there)', () => {
+    expect(redactText('secret: projects/p1/secrets/db-1')).toBe('secret: <redacted>');
+    expect(redactText('KMS key: projects/p/locations/l/keyRings/r/cryptoKeys/k')).toBe('KMS key: <redacted>');
+  });
+
+  it('redactValue keeps a count only under `tokens`, `sessions` or backup `codes`, and hides a string there', () => {
+    expect(redactValue({ prompt_tokens: 12, sessions: 3, max_tokens: 4096, tokens: 'abc' })).toEqual({
       prompt_tokens: 12,
       sessions: 3,
+      max_tokens: 4096,
+      tokens: '<redacted>',
+    });
+    expect(redactValue({ passwords: 123456, credentials: 4242, otp_tokens: 123456, tokens: 123456 })).toEqual({
+      passwords: '<redacted>',
+      credentials: '<redacted>',
+      otp_tokens: '<redacted>',
       tokens: '<redacted>',
     });
   });
 });
 
+describe('round 2: values master hid stay hidden (review of 7023cf6)', () => {
+  // A `#` right after a blank is a comment only when an indented block follows; otherwise it starts the value.
+  it.each([
+    `password: #${S}`, `password = #${S}!`, `PASSWORD: #${S} # prod`, `password:\t#${S}`, `"password": #${S}`,
+    `export PASSWORD= #${S}`, `password: #${S} next`,
+  ])('a value that starts with `#` after a blank: %j', text => hides(text));
+
+  it('a comment followed by a block under the key still reads the block', () => {
+    expect(redactText(`password: # prod\n  ${S}`)).not.toContain(S);
+  });
+
+  // The separators added by #46 start a key glued to the text before them.
+  it.each([`resp<-password: ${S}`, `x <-token=${S}`, `s<-pass%3D${S}`, `a\\x3dtoken:${S}`])(
+    'a key right after `<-` or an encoded `=`: %j',
+    text => hides(text),
+  );
+
+  // A value that is itself a credential name is a prose key: it takes the word after it, and so on.
+  it.each([
+    `pass<-pw2 ${S}`, `cred+=token— ${S}`, `pass[]=3Token ${S}`, `key=secret—val:pw ${S}`, `pw=& pass hash ${S}`,
+    `pass[]=backup code ${S}`, `pw%3Dsid >auth ${S}`, `pw:pin x"secret ${S}`, `pw=sid >auth ${S}`, `token=pw is ${S}`,
+    `secret=[Bearer" name:Basic ${S}`, `sid:[ "session "] ${S}`, `pin:Bearer& pass, ${S}`, `sid=pw token"- ${S}`,
+    `pw:Bearer" 6cookie ${S}`, `apikey=Bearer token} ${S}`, `token%3DBearer Basic} ${S}`, `pass 3Token ${S}`,
+    `Bearer 3cookie ${S}`,
+  ])('a credential name as a value takes the word after it: %j', text => hides(text));
+
+  it.each([
+    ['token=["x"]password is required', 'token=<redacted> is required'],
+    ['pw: x1,(password -> reset', 'pw: <redacted> -> reset'],
+    [`auth: user=bob password=${S}`, 'auth: <redacted> password=<redacted>'],
+    ['sid=\nBasic 1 x', 'sid=\n<redacted> x'],
+  ])('a credential name as a value takes only a secret-shaped word after `is` or an arrow: %j', (text, out) => {
+    expect(redactText(text)).toBe(out);
+  });
+
+  // Text glued after a bracketed value goes on with the value, unless it only closes.
+  it.each([`secret=[]}${S}`, `auth:{},${S}`, `sid:{}]${S}`, `auth:{};${S}`])('%j', text => hides(text));
+
+  // A credential element inside a value that the element rule cannot read: the value takes its text (fails closed).
+  it.each([
+    `session:{ }<auth> ${S}<`, `pass:pass }<auth>\n${S}`, `password: ab<auth>\n${S}`, `pin%3D}<secret><${S}`, `pass:c<token>cookie:"" Bearer\n${S}`,
+  ])('a value that runs into an unreadable credential element: %j', text => hides(text));
+
+  // The `sshpass -p` and `-u user:password` rules read the value as a pair rule does.
+  it.each([`sshpass -pass ${S}`, `sshpass -p Bearer ${S}`, `-u ":Bearer ${S}`, `-u token:" ${S}`, `sshpass -p'a ${S}'`])(
+    '%j',
+    text => hides(text),
+  );
+
+  it.each([
+    [`password: &quot;a ${S}&quot;`, 'an encoded quote opens a quoted part, read whole'],
+    [`pass=%22 ${S}`, 'an encoded quote left open runs to the line end'],
+    [`secret%3A%22 ${S}`, 'an encoded quote left open runs to the line end'],
+    [`password x1,api_key ${S}`, 'a key after a comma in a prose value is read on its own'],
+    [`Bearer &token l =${S}`, 'a key after `&` in a prose value is read on its own'],
+  ])('%j: %s', text => hides(text));
+});
+
 describe('cost bounds', () => {
+  /** The best of five runs after one warm-up: a busy machine slows a run, never all five. */
   const timed = (fn: () => void) => {
     fn();
-    const start = performance.now();
-    fn();
-    return performance.now() - start;
+    let best = Infinity;
+    for (let run = 0; run < 5; run++) {
+      const start = performance.now();
+      fn();
+      best = Math.min(best, performance.now() - start);
+    }
+    return best;
   };
 
   it('redactValue: a long object key is not read by the key check, its value is hidden (fails closed)', () => {
