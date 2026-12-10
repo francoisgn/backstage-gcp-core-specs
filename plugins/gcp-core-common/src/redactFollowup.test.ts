@@ -519,3 +519,127 @@ describe('cost bounds', () => {
     expect(growth(n => `pw${'1'.repeat(n)}x`, key => isCredentialKey(key), 25_000)).toBeLessThan(LINEAR_GROWTH_MAX);
   });
 });
+
+describe('the count rule decides on the whole value (#60)', () => {
+  // A count is kept readable only when nothing but closers follows the number: any other character glued after it
+  // makes the number the start of a longer value, hidden whole as on master.
+  it.each([
+    [';', `prompt_tokens=40;${S}`],
+    ['&', `sessions=7&${S}`],
+    [')', `max_tokens: 512)${S}`],
+    ['}', `sessions: 2}${S}`],
+    [']', `tokens=64]${S}`],
+  ])('a number followed by %j and more text is hidden whole: %j', (_delimiter, text) => hides(text));
+
+  it.each([
+    ['a list of short numbers after ;', 'tokens: 2048;9731'],
+    ['a list of short numbers after &', 'sessions=31&9731'],
+    ['an encoded separator, then &', 'tokens%3D12&9731'],
+  ])('%s: %j is hidden whole', (_name, text) => {
+    expect(redactText(text)).not.toContain('9731');
+  });
+
+  it.each([
+    '(max_tokens: 4096)',
+    '[sessions: 3]',
+    '{"usage":{"total_tokens":12}}',
+    '{"usage":{"prompt_tokens":12},"model":"m"}',
+    'max_tokens: 4096, temperature 0',
+    'sessions: 3) closed',
+  ])('a count followed only by closers stays as it is: %j', text => keeps(text));
+
+  it('redactValue keeps a number but hides a string glued to one', () => {
+    expect(redactValue({ tokens: '12;x9', sessions: '3)', max_tokens: 12 })).toEqual({
+      tokens: '<redacted>',
+      sessions: '<redacted>',
+      max_tokens: 12,
+    });
+  });
+});
+
+describe('a plural key with a sensitive qualifier stays hidden, whatever the digits (#60)', () => {
+  // The qualifier words of the `…code` names (LONG_NAME): a short number under such a key is a code, not a count.
+  const FAMILIES = [
+    ['sms', 'sms_tokens'],
+    ['verification', 'verification_tokens'],
+    ['security', 'securityTokens'],
+    ['reset', 'reset tokens'],
+    ['access', 'access_tokens'],
+    ['login', 'login-tokens'],
+    ['signin', 'signin_tokens'],
+    ['sign in', 'sign_in_tokens'],
+    ['confirmation', 'confirmation_sessions'],
+    ['recovery', 'recovery_tokens'],
+    ['backup', 'backup_sessions'],
+  ];
+
+  it.each(FAMILIES)('%s: a 4-digit and a 2-digit value are hidden in text', (_family, key) => {
+    expect(redactText(`${key}=3817`)).toBe(`${key}=<redacted>`);
+    expect(redactText(`${key}: 27`)).toBe(`${key}: <redacted>`);
+  });
+
+  it.each(FAMILIES)('%s: a number and a numeric string are hidden by redactValue', (_family, key) => {
+    expect(redactValue({ [key]: 3817 })).toEqual({ [key]: '<redacted>' });
+    expect(redactValue({ [key]: '27' })).toEqual({ [key]: '<redacted>' });
+  });
+
+  it('a backup code count of at most 2 digits is still a count', () => {
+    expect(redactText('backup codes: 10 remaining')).toBe('backup codes: 10 remaining');
+    expect(redactValue({ recovery_codes: 8 })).toEqual({ recovery_codes: 8 });
+  });
+
+  it('a qualifier word before backup codes hides the count', () => {
+    expect(redactText('sms backup codes: 10')).toBe('sms backup codes: <redacted>');
+  });
+});
+
+describe('round 2 of #60: a comma after a count is followed by a member name, or the value goes on', () => {
+  // Compact JSON keeps a count when the next member starts (`,"name":`); a comma then a quote and anything else makes
+  // the number the start of a longer value, hidden whole as on master.
+  it.each([
+    `prompt_tokens: 40,"${S}"`,
+    `sessions: 3,'${S}`,
+    `max_tokens: 64}},"${S}`,
+    `{"tokens":7,"${S}"}`,
+    `{"tokens":7,"${S} x":1}`,
+    `{'tokens':7,'${S}'}`,
+  ])('%j hides what follows the comma', text => hides(text));
+
+  it.each([
+    '{"usage":{"prompt_tokens":12,"completion_tokens":40}}',
+    '{"usage":{"prompt_tokens":12},"model":"m"}',
+    "{'max_tokens': 256, 'temperature': 0}",
+    '{\\"max_tokens\\":256,\\"stream\\":true}',
+    'max_tokens: 4096, temperature 0',
+  ])('a count followed by the next member stays as it is: %j', text => keeps(text));
+});
+
+describe('round 2 of #60: a qualifier is read in every form the key check reads', () => {
+  it.each([
+    ['a trailing digit', 'sms2_tokens'],
+    ['a trailing digit, upper case', 'RESET2_TOKENS'],
+    ['a plural', 'logins_tokens'],
+    ['a plural, long word', 'verifications_sessions'],
+    ['glued after another word', 'appsms_tokens'],
+    ['glued, camelCase', 'QResetTokens'],
+    ['camelCase with a digit', 'login2Tokens'],
+  ])('%s (%s): a short number is hidden, in text and in a value', (_form, key) => {
+    expect(redactText(`${key}: 3817`)).toBe(`${key}: <redacted>`);
+    expect(redactText(`${key}=27`)).toBe(`${key}=<redacted>`);
+    expect(redactValue({ [key]: 3817 })).toEqual({ [key]: '<redacted>' });
+  });
+
+  it.each([
+    ['a slash', 'sms/tokens'],
+    ['a colon', 'reset:tokens'],
+    ['a slash, plural qualifier', 'logins/sessions'],
+  ])('a qualifier joined by %s (%s) still qualifies the key', (_sep, key) => {
+    expect(redactText(`${key}: 3817`)).not.toContain('3817');
+    expect(redactText(`${key}=27`)).not.toMatch(/=27$/);
+  });
+
+  it.each(['verify_tokens: 4821', 'user_sessions=4821', 'prompt_tokens: 12', 'cached/tokens: 64', 'model:tokens=12'])(
+    'a word outside the list leaves the count as it is: %j',
+    text => keeps(text),
+  );
+});

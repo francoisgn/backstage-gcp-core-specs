@@ -10,8 +10,12 @@
  * (BRACKET_MAX: its first word is hidden, not the rest of the brackets), a closing tag (CLOSE_MAX: the element text is
  * hidden up to its first child tag), a named field (FIELD_AFTER, FIELD_BEFORE: a value field further than that from
  * the name is not read); and the opening tag or the text of a credential element met inside a value (TAG_MAX: read that
- * far). The start and the end of a line are read once per line and pass (lineStart, lineEnd). redactText also cuts its
- * input before any rule; credentialPairs.test.ts and redactTime.test.ts hold a failing shape per rule.
+ * far); credentialPairs.test.ts pins both sides of FIELD_AFTER, FIELD_BEFORE and TAG_MAX. The start and the end of a
+ * line are read once per line and pass (lineStart, lineEnd). redactText also cuts its input before any rule;
+ * credentialPairs.test.ts and redactTime.test.ts hold a failing shape per rule, and the cost tests compare the time at
+ * n and 4n characters (timing.testUtils.ts). One value is shown under a credential key: a count (isCount), only when
+ * the number is the whole value (closers only after it) and no other word of the plural key names a credential or
+ * qualifies a code (`sms`, `reset`, `verification`…).
  * What is out of reach, on purpose, is listed in the comments of the rule it concerns.
  */
 
@@ -167,13 +171,23 @@ export function isCredentialKey(key: string): boolean {
  * codes. The largest count kept readable: 5 digits (99,999), 2 for backup codes (a code is 6 digits or more).
  */
 const COUNTED = /^(?:tokens|sessions|codes)$/;
+/**
+ * Qualifier words of the `…code` names of LONG_NAME: a plural key that carries one (`sms_tokens`, `reset tokens`,
+ * `verification_sessions`) holds codes, not a count, whatever the number of digits (#60). A word qualifies in the forms
+ * the key check reads (see forms: `sms2`, `logins`) and at the end of a longer word (`appsms`); `sign in` is read as
+ * one word.
+ */
+const QUALIFIER = /(?:recovery|backup|verification|security|reset|access|auth|login|signin|otp|mfa|sms|confirmation)$/;
+const qualifies = (word: string) => forms(word).some(f => QUALIFIER.test(f));
 
 /**
  * Whether `value`, under the credential key `key`, is a count and not a secret (operator decision
  * `redaction.over-redaction`: kept readable only when the value decides, with a leak test under the same rule): the
- * key ends with `tokens`, `sessions` or `codes`, no other word of it names a credential, and the value is a whole
- * number of at most 5 digits (2 for codes). `prompt_tokens=12`, `sessions: 3`, `max_tokens: 4096`, `backup codes: 10`
- * stay; `tokens: 123456` (an OTP-sized number), `otp_tokens: 12`, `passwords: 1234`, `pins: 12`, `token: 12` are hidden.
+ * key ends with `tokens`, `sessions` or `codes`, no other word of it names a credential or is a QUALIFIER, and the
+ * value is a whole number of at most 5 digits (2 for codes). In free text, a word joined to the key by `/` or `:`
+ * (`sms/tokens`) is read as a word of it (pairValueEnd). `prompt_tokens=12`, `sessions: 3`, `max_tokens: 4096`,
+ * `backup codes: 10` stay; `tokens: 123456` (an OTP-sized number), `otp_tokens: 12`, `sms_tokens: 12`,
+ * `verification_tokens: 4821`, `passwords: 1234`, `pins: 12`, `token: 12` are hidden (#60).
  */
 export function isCount(key: string, value: string): boolean {
   const words = keyWords(key);
@@ -183,6 +197,9 @@ export function isCount(key: string, value: string): boolean {
   if (last === 'codes' && (value.length > 2 || !/^(?:backup|recovery)$/.test(before[before.length - 1] ?? ''))) {
     return false;
   }
+  // `backup` or `recovery` right before `codes` is what makes them counted codes; anywhere else it qualifies.
+  const others = last === 'codes' ? before.slice(0, -1) : before;
+  if (others.some((w, i) => qualifies(w) || qualifies(w + (others[i + 1] ?? '')))) return false;
   return !before.some(w => isCredentialKey(w));
 }
 
@@ -680,10 +697,25 @@ const OPENING_ONLY = /^[\s{[(\\"'`]*$/;
 /** A part of a value, replaced unless it is only opening punctuation. */
 const hidden = (part: string) => (OPENING_ONLY.test(part) ? part : R);
 /**
- * A whole number at the start of a value, ended by a delimiter (`12`, `12,"x"` in compact JSON); not a number glued
- * to more text by a comma (`2,x1`: the value goes on).
+ * A whole number that is the whole value: only closers (`)`, `}`, `]`) may follow it before a blank, the end of the
+ * text, a comma and a blank before a word that is not quoted, or a comma before the next member of an object, its
+ * name quoted then its separator (`12`, `(12)`, `12, x`, `12}},"model":` and `12,\\"stream\\":` in compact or escaped
+ * JSON). Anything else after it (`12;x`, `12&x`, `12)x`, `2,x1`, `12,"x"`, `12, 'x'`) makes the number the start of a
+ * longer value, hidden whole (#60).
  */
-const LEADING_NUMBER = /\d{1,7}(?=[\s;&)}\]]|,(?=[\s"']|$)|$)/y;
+const LEADING_NUMBER = new RegExp(
+  `\\d{1,7}(?=[)}\\]]*(?:\\s|$|,(?:\\s*$|\\s+(?=[^\\s\\\\"'])|\\s*\\\\*["']${KC}{1,64}\\\\*["']\\s*:)))`,
+  'uy',
+);
+
+/** A word glued before a key by `/` or `:` (`sms/tokens`, `reset:tokens`), at most 64 characters back. */
+const JOINED_WORD = new RegExp(`${KC}{1,64}[/:]$`, 'u');
+/** The key with the word joined before it by `/` or `:`, read as one of its words (isCount); else the key alone. */
+function joinedKey(text: string, key: string, keyStart: number): string {
+  if (text[keyStart - 1] !== '/' && text[keyStart - 1] !== ':') return key;
+  const joined = JOINED_WORD.exec(text.slice(Math.max(0, keyStart - 65), keyStart));
+  return joined ? `${joined[0].slice(0, -1)}_${key}` : key;
+}
 
 /**
  * End of the value of the credential pair whose key `key` starts at `keyStart` and whose separator `sep` ends at
@@ -711,7 +743,7 @@ function pairValueEnd(text: string, key: string, keyStart: number, sep: string, 
   if (outer) {
     LEADING_NUMBER.lastIndex = start;
     const number = LEADING_NUMBER.exec(text);
-    if (number && isCount(key, number[0])) return start;
+    if (number && isCount(joinedKey(text, key, keyStart), number[0])) return start;
   }
   let end = trailingProseKey(text, start, valueEnd(text, start));
   if (outer && end > start) end = afterNamedValue(text, start, end);

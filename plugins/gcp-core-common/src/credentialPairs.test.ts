@@ -47,6 +47,9 @@ describe('credential pair rules on long input, without the cut of redactText (ev
     ['bracketed values, value fields and comments, on one line', (n: number) => `${'pw=[]value=pw: # '.repeat(n / 17)}\n  - `],
     ['empty brackets glued to an element, then a key', (n: number) => '{ }<auth> pw={%3D'.repeat(n / 17)],
     ['credential names as values', (n: number) => 'pw=sid pass[]=backup '.repeat(n / 21)],
+    ['counts before object members', (n: number) => '{"tokens":12,"a":'.repeat(n / 17)],
+    ['counts before quoted words', (n: number) => 'tokens: 12,"'.repeat(n / 12)],
+    ['counts under keys joined by a slash', (n: number) => 'a/sms/tokens: 12 '.repeat(n / 17)],
   ])('%s: linear from 50,000 to 200,000 characters', (_name, shape) => {
     expect(growth(shape, text => redactSchemes(redactCredentialPairs(text)), N)).toBeLessThan(LINEAR_GROWTH_MAX);
   });
@@ -111,4 +114,26 @@ describe('isCredentialKey', () => {
       expect(isCredentialKey(key)).toBe(false);
     },
   );
+});
+
+describe('the bounds that fail open (header of credentialPairs.ts): read up to the bound, not past it', () => {
+  // Past these bounds the rule stops reading, as on master, so that each record or element costs a bounded number of
+  // characters; a value further on is hidden only if another rule reads it. Both sides are pinned here.
+  const S = 'Zq7xW';
+  const shown = (text: string) => redactCredentialPairs(text).includes(S);
+
+  it('FIELD_AFTER: a value field 400 characters after a credential name is read, 600 is not', () => {
+    const text = (gap: number) => `name: password${' '.repeat(gap)}value: ${S}`;
+    expect([shown(text(400)), shown(text(600))]).toEqual([false, true]);
+  });
+
+  it('FIELD_BEFORE: a value field 150 characters before a credential name is read, 300 is not', () => {
+    const text = (gap: number) => `{"value":"${S}",${' '.repeat(gap)}"name":"password"}`;
+    expect([shown(text(150)), shown(text(300))]).toEqual([false, true]);
+  });
+
+  it('TAG_MAX: the text of a credential element met inside a value is read 400 characters far, not 600', () => {
+    const text = (gap: number) => `pw=x<password>${' '.repeat(gap)}${S}</password>`;
+    expect([shown(text(400)), shown(text(600))]).toEqual([false, true]);
+  });
 });
