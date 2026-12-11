@@ -331,7 +331,11 @@ describe('the count rule against master (#60)', () => {
   const KEYS = ['tokens', 'sessions', 'prompt_tokens', 'max_tokens', 'totalTokens', 'user sessions', 'backup codes',
     'recovery_codes', 'sms_tokens', 'verification_tokens', 'reset tokens', 'access_tokens', 'login_sessions',
     'sign_in_tokens', 'confirmationTokens', 'security-sessions', 'sms backup codes', 'mfa_tokens', 'auth_sessions',
-    'sms2_tokens', 'logins_tokens', 'appsms_tokens', 'QResetTokens', 'sms/tokens', 'reset:sessions'];
+    'sms2_tokens', 'logins_tokens', 'appsms_tokens', 'QResetTokens', 'sms/tokens', 'reset:sessions',
+    // Other joiners (#64), a quoted word, a blank after the joiner, a longer chain.
+    'sms|tokens', 'sms>tokens', 'sms,tokens', 'sms+tokens', 'sms@tokens', 'sms;tokens', 'sms~tokens', 'sms#tokens',
+    'sms&tokens', 'sms\\tokens', 'sms::tokens', 'sms//tokens', '"sms"/tokens', 'sms/ tokens', 'sms, tokens',
+    'sms/x/tokens', 'a|sms|sessions'];
   const SEPARATORS = ['=', ': ', ':', ' = ', '%3D', '": ', '":', "'=", ' -> ', ': |\n  '];
   const NUMBERS = ['7', '42', '4821', '58217'];
   const AFTER = ['', ';', '&', ')', '}', ']', ',', ' ', '\n', ',"', ",'", '}},"', ', "'];
@@ -354,5 +358,11 @@ describe('the count rule against master (#60)', () => {
     expect(texts.length).toBeGreaterThan(20_000);
     const leaks = texts.filter(([t, m]) => redactText(t).includes(m) && !redactAtMaster(t, Infinity).includes(m));
     expect(leaks.slice(0, 10)).toEqual([]);
+  });
+});
+
+describe('#64: the count followed by a comma, a blank and a quoted word, against master', () => {
+  it.each([`tokens: 12, '${S}'`, `{"tokens": 12, "${S}"}`, `tokens: 12,\n"${S}"`])('%j is the output of master', text => {
+    expect(redactText(text)).toBe(redactAtMaster(text, Infinity));
   });
 });

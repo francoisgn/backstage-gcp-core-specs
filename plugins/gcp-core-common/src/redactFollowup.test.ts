@@ -643,3 +643,68 @@ describe('round 2 of #60: a qualifier is read in every form the key check reads'
     text => keeps(text),
   );
 });
+
+describe('#64: a qualifier word reaches the key through any joiner, not only a slash or a colon', () => {
+  const JOINERS = ['/', ':', '|', '>', ',', '+', '@', ';', '~', '#', '&', '\\', '::', '//', '/ ', ', ', ': ', '"/', '"|'];
+  it.each(JOINERS)('sms%sjoined to tokens: a short number is hidden in text', joiner => {
+    for (const sep of [': ', '=']) {
+      const text = `sms${joiner}tokens${sep}4821`;
+      expect([text, redactText(text)]).toEqual([text, expect.not.stringContaining('4821')]);
+    }
+    expect(redactText(`x sms${joiner}sessions: 12 y`)).not.toContain('12');
+    expect(redactText(`sms${joiner}sessions: 12 y`)).not.toContain('12');
+  });
+
+  it.each(JOINERS)('the same joiner without a qualifier word keeps the count: %j', joiner => {
+    keeps(`cached${joiner}tokens: 64`);
+  });
+
+  it('a qualifier word further back still counts, through several joiners (four words at most)', () => {
+    for (const text of ['a/sms/tokens: 4821', 'sms/x/tokens: 4821', 'sms|x>y+tokens: 4821', 'sms/a/b/c/tokens: 4821']) {
+      expect([text, redactText(text)]).toEqual([text, expect.not.stringContaining('4821')]);
+    }
+    // Five words back is past the bound: read as the key alone (the number is a count).
+    keeps('sms/a/b/c/d/tokens: 4821');
+  });
+
+  it('a credential word joined before the key hides the count as well', () => {
+    expect(redactText('password|tokens: 12')).not.toContain('12');
+  });
+
+  it.each([
+    '{"mode":"reset","tokens":12}',
+    '{"mode": "sms", "tokens": 12}',
+    '{"mode":"sms",\n"tokens":12}',
+    'reset (tokens: 12)',
+    'sms [tokens: 12]',
+    'sms tokens-12',
+  ])('members, quotes and brackets are not joiners: %j', text => {
+    expect(redactText(text)).toBe(text);
+  });
+
+  it('a joined qualifier hides the count under redactValue strings too', () => {
+    expect(redactValue({ note: 'sms|tokens: 4821' })).toEqual({ note: expect.not.stringContaining('4821') });
+  });
+
+  it('a long run of joiners and key characters before a count costs linear time', () => {
+    for (const unit of ['a|', 'a/', 'a, ', '|,;/', 'sms|a']) {
+      expect(growth(n => `${fill(unit, n)}tokens: 12 `, redactText, 20_000)).toBeLessThan(LINEAR_GROWTH_MAX);
+    }
+  });
+});
+
+describe('#64: a count followed by a comma, a blank and a quoted word', () => {
+  // The one follower form without a test (a surviving mutant of the review of #63): a comma then a blank then a quote
+  // is not the next member of an object, so the number is read as the start of a longer value and replaced (with the
+  // comma that follows it), and the quoted word is left to its own rule (the same output as on master).
+  it.each([
+    [`tokens: 12, '${S}'`, `tokens: <redacted> '${S}'`],
+    [`{"tokens": 12, "${S}"}`, `{"tokens": <redacted> "${S}"}`],
+    [`tokens: 12,\n"${S}"`, `tokens: <redacted>\n"${S}"`],
+  ])('%j becomes %j', (text, expected) => {
+    expect(redactText(text)).toBe(expected);
+  });
+  it('a comma, a blank and an unquoted word keeps the count', () => {
+    expect(redactText(`tokens: 12, ${S}`)).toBe(`tokens: 12, ${S}`);
+  });
+});

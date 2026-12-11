@@ -184,8 +184,8 @@ const qualifies = (word: string) => forms(word).some(f => QUALIFIER.test(f));
  * Whether `value`, under the credential key `key`, is a count and not a secret (operator decision
  * `redaction.over-redaction`: kept readable only when the value decides, with a leak test under the same rule): the
  * key ends with `tokens`, `sessions` or `codes`, no other word of it names a credential or is a QUALIFIER, and the
- * value is a whole number of at most 5 digits (2 for codes). In free text, a word joined to the key by `/` or `:`
- * (`sms/tokens`) is read as a word of it (pairValueEnd). `prompt_tokens=12`, `sessions: 3`, `max_tokens: 4096`,
+ * value is a whole number of at most 5 digits (2 for codes). In free text, a word joined to the key by a joiner
+ * (`sms/tokens`, `reset:tokens`, `sms|tokens`) is read as a word of it (joinedKey). `prompt_tokens=12`, `sessions: 3`, `max_tokens: 4096`,
  * `backup codes: 10` stay; `tokens: 123456` (an OTP-sized number), `otp_tokens: 12`, `sms_tokens: 12`,
  * `verification_tokens: 4821`, `passwords: 1234`, `pins: 12`, `token: 12` are hidden (#60).
  */
@@ -708,13 +708,29 @@ const LEADING_NUMBER = new RegExp(
   'uy',
 );
 
-/** A word glued before a key by `/` or `:` (`sms/tokens`, `reset:tokens`), at most 64 characters back. */
-const JOINED_WORD = new RegExp(`${KC}{1,64}[/:]$`, 'u');
-/** The key with the word joined before it by `/` or `:`, read as one of its words (isCount); else the key alone. */
+/**
+ * A word joined before a key (`sms/tokens`, `reset:tokens`, `sms|tokens`, `sms, tokens`): the word, its quote if it has
+ * one, one or two joiners (`/ \ : | > , + @ ; ~ # &`: a blank, a quote or a bracket is not one, so `{"mode":"reset","tokens":12}`
+ * stays two members), and one blank. A word is at most 64 characters (`#64`).
+ */
+const JOINED_WORD = new RegExp(`(${KC}{1,64})[${QUOTES}]?[/\\\\:|>,+@;~#&]{1,2}[ \\t]?$`, 'u');
+/** Words read back before a key (`a/sms/tokens`), and the characters read for each of them. */
+const JOINED_WORDS_MAX = 4;
+const JOINED_WORD_SPAN = 64 + 6;
+/**
+ * The key with the words joined before it, read as words of it (isCount): at most JOINED_WORDS_MAX of them, each read
+ * from one slice of JOINED_WORD_SPAN characters, so the cost is bounded whatever the text; the key alone when none.
+ */
 function joinedKey(text: string, key: string, keyStart: number): string {
-  if (text[keyStart - 1] !== '/' && text[keyStart - 1] !== ':') return key;
-  const joined = JOINED_WORD.exec(text.slice(Math.max(0, keyStart - 65), keyStart));
-  return joined ? `${joined[0].slice(0, -1)}_${key}` : key;
+  let at = keyStart;
+  let joined = key;
+  for (let hop = 0; hop < JOINED_WORDS_MAX; hop++) {
+    const word = JOINED_WORD.exec(text.slice(Math.max(0, at - JOINED_WORD_SPAN), at));
+    if (!word) break;
+    joined = `${word[1]}_${joined}`;
+    at -= word[0].length;
+  }
+  return joined;
 }
 
 /**
