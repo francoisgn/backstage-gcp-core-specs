@@ -50,6 +50,10 @@ describe('credential pair rules on long input, without the cut of redactText (ev
     ['counts before object members', (n: number) => '{"tokens":12,"a":'.repeat(n / 17)],
     ['counts before quoted words', (n: number) => 'tokens: 12,"'.repeat(n / 12)],
     ['counts under keys joined by a slash', (n: number) => 'a/sms/tokens: 12 '.repeat(n / 17)],
+    // Without the 4096-character cut of redactText: each count walks back through its joiners, a bound read per word.
+    ['counts under keys joined by a bar, many words', (n: number) => 'a|b|c|d|e|sms|tokens: 12 '.repeat(n / 26)],
+    ['counts under keys joined by a comma', (n: number) => 'sms,tokens: 12 '.repeat(n / 15)],
+    ['joiners and key characters before one count', (n: number) => `${'a|'.repeat(n / 2)}tokens: 12 `],
   ])('%s: linear from 50,000 to 200,000 characters', (_name, shape) => {
     expect(growth(shape, text => redactSchemes(redactCredentialPairs(text)), N)).toBeLessThan(LINEAR_GROWTH_MAX);
   });
