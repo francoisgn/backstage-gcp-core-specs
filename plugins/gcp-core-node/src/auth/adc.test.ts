@@ -58,7 +58,11 @@ describe('createAdcAuth without credentials', () => {
 describe('createAdcAuth with the real google-auth-library and no ADC source', () => {
   const saved = { ...process.env };
   afterEach(() => {
-    process.env = { ...saved };
+    // Restore in place: replacing process.env would swap the object other code holds.
+    for (const key of Object.keys(process.env)) {
+      if (!(key in saved)) delete process.env[key];
+    }
+    Object.assign(process.env, saved);
   });
 
   // Contract test: the CONFIG_INVALID mapping matches the library's NO_ADC_FOUND message, so a library upgrade that
