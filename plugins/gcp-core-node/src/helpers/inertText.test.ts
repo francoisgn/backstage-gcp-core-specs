@@ -1,4 +1,5 @@
 import { inertBlock, inertLine, inertText, jiraLinkOpeners, oneLine } from './inertText';
+import { growth, LINEAR_GROWTH_MAX } from './timing.testUtils';
 import { expectInert, GITLAB_DEFAULT_CLOSING, HOSTILE, ISSUE_REFERENCE, parsedTrailers, SKIP_DIRECTIVE, TRAILER_LINE } from './inertText.testUtils';
 
 const ZW_ = '\u200B';
@@ -269,15 +270,21 @@ describe('pipeline skips, draft markers, trailers and other references', () => {
 
 describe('long input costs linear time (the input is cut to the output cap before any rule runs)', () => {
   const LONG = 200_000;
+  // Growth from n to 4n characters, not an absolute budget (timing.testUtils.ts): the cut to the output cap keeps the
+  // cost of a long input flat, a rule that ran before the cut (or a quadratic one after it) would grow with the input.
   it.each([
-    ['[', '['.repeat(LONG)],
-    ['spaces then a letter', `${' '.repeat(LONG)}a`],
-    ['[ then |', `${'['.repeat(LONG)}|`],
-    ['newlines and spaces', `${' \n'.repeat(LONG / 2)}a`],
-  ])('%s', (_name, text) => {
-    const started = Date.now();
-    for (const out of [inertText(text, 8000), inertLine(text, 255), inertBlock(text, 8000)]) expect(out.length).toBeLessThanOrEqual(8000);
-    expect(Date.now() - started).toBeLessThan(1000);
+    ['[', (n: number) => '['.repeat(n)],
+    ['spaces then a letter', (n: number) => `${' '.repeat(n)}a`],
+    ['[ then |', (n: number) => `${'['.repeat(n)}|`],
+    ['newlines and spaces', (n: number) => `${' \n'.repeat(n / 2)}a`],
+  ])('%s', (_name, make) => {
+    for (const out of [inertText(make(LONG), 8000), inertLine(make(LONG), 255), inertBlock(make(LONG), 8000)]) expect(out.length).toBeLessThanOrEqual(8000);
+    const all = (text: string) => {
+      inertText(text, 8000);
+      inertLine(text, 255);
+      inertBlock(text, 8000);
+    };
+    expect(growth(make, all, LONG / 4)).toBeLessThan(LINEAR_GROWTH_MAX);
   });
 
   it('a cut input is marked as truncated, whatever the rules dropped', () => {
@@ -302,10 +309,10 @@ describe('long input costs linear time (the input is cut to the output cap befor
 
 describe('the Jira link and one-line rules are linear on their own', () => {
   it('without any cap', () => {
-    const started = Date.now();
     expect(jiraLinkOpeners('['.repeat(200_000))).toBe('['.repeat(200_000));
     expect(oneLine(`${' '.repeat(200_000)}a`)).toBe('a');
-    expect(Date.now() - started).toBeLessThan(1000);
+    expect(growth(n => '['.repeat(n), jiraLinkOpeners, 100_000)).toBeLessThan(LINEAR_GROWTH_MAX);
+    expect(growth(n => `${' '.repeat(n)}a`, oneLine, 100_000)).toBeLessThan(LINEAR_GROWTH_MAX);
   });
 
   it('they keep their meaning', () => {

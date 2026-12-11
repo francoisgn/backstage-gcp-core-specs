@@ -1,4 +1,5 @@
 import { logField } from './logField';
+import { bestOf, fill, growth, LINEAR_GROWTH_MAX } from './timing.testUtils';
 
 /** Characters that show nothing, or reorder or hide what follows: they must never reach a log field. */
 const INVISIBLE = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\p{Co}\p{Cn}\u2800]/u;
@@ -58,15 +59,15 @@ describe('logField: invisible and format characters, by class', () => {
   });
 
   it('500,000 characters of the class in linear time', () => {
-    const started = Date.now();
     logField('\u00AD'.repeat(500_000));
     logField('\u{E0041}'.repeat(250_000));
-    expect(Date.now() - started).toBeLessThan(1000);
+    // Growth from n to 4n characters, not an absolute budget (timing.testUtils.ts).
+    expect(growth(n => '\u00AD'.repeat(n), t => void logField(t), 100_000)).toBeLessThan(LINEAR_GROWTH_MAX);
+    expect(growth(n => '\u{E0041}'.repeat(n), t => void logField(t), 50_000)).toBeLessThan(LINEAR_GROWTH_MAX);
   });
 });
 
 describe('logField: time bound on failing shapes (no rule of redactText backtracks)', () => {
-  const fill = (unit: string, n: number) => unit.repeat(Math.ceil(n / unit.length)).slice(0, n);
   /** The failing shapes of gcp-core-common's redactTime.test.ts, one per rule, through logField. */
   const FAILING_SHAPES: Array<[string, (n: number) => string]> = [
     ['resource name, one character out of the class at the end', n => `aa/${fill('aaaa/', n - 4)}=`],
@@ -96,9 +97,8 @@ describe('logField: time bound on failing shapes (no rule of redactText backtrac
   it.each(FAILING_SHAPES)('%s, 120, 300 and 4096 characters', (_name, shape) => {
     for (const n of [120, 300, 4096]) {
       const text = shape(n);
-      const start = performance.now();
-      logField(text);
-      expect([n, performance.now() - start < 250]).toEqual([n, true]);
+      // The best of several runs after a warm-up: a busy runner slows a run, never all of them.
+      expect([n, bestOf(() => void logField(text), 3) < 250]).toEqual([n, true]);
     }
   });
 });
