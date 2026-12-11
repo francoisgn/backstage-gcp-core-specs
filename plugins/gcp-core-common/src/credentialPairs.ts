@@ -709,11 +709,18 @@ const LEADING_NUMBER = new RegExp(
 );
 
 /**
- * A word joined before a key (`sms/tokens`, `reset:tokens`, `sms|tokens`, `sms, tokens`): the word, its quote if it has
- * one, one or two joiners (`/ \ : | > , + @ ; ~ # &`: a blank, a quote or a bracket is not one, so `{"mode":"reset","tokens":12}`
- * stays two members), and one blank. A word is at most 64 characters (`#64`).
+ * A word joined before a key (`sms/tokens`, `reset:tokens`, `sms|tokens`, `sms,tokens`): the word, its quote if it has
+ * one, then a joiner. Two kinds (operator decision `redaction.count-rule`, #64): path-style joiners, one or two of
+ * `/ \ | > + @ ~ #` or `:` (so `::` and `//` too), with one blank allowed after them; and `, ; &` (one or two), only
+ * glued to the key, because `, ` and `; ` separate fields (`prompt_tokens: 12, total_tokens: 52`). A blank, a quote
+ * or a bracket before the joiner is not part of it, so `{"mode":"reset","tokens":12}` stays two members.
  */
-const JOINED_WORD = new RegExp(`(${KC}{1,64})[${QUOTES}]?[/\\\\:|>,+@;~#&]{1,2}[ \\t]?$`, 'u');
+const JOINED_WORD = new RegExp(
+  `(${KC}{1,64})[${QUOTES}]?(?:[/\\\\|>+@~#:]{1,2}[ \\t]?|[,;&]{1,2})$`,
+  'u',
+);
+/** An all-digit word is a value (`12, tokens`), not a word of the key: the walk stops before it. */
+const DIGITS_ONLY = /^\p{Nd}+$/u;
 /** Words read back before a key (`a/sms/tokens`), and the characters read for each of them. */
 const JOINED_WORDS_MAX = 4;
 const JOINED_WORD_SPAN = 64 + 6;
@@ -726,7 +733,7 @@ function joinedKey(text: string, key: string, keyStart: number): string {
   let joined = key;
   for (let hop = 0; hop < JOINED_WORDS_MAX; hop++) {
     const word = JOINED_WORD.exec(text.slice(Math.max(0, at - JOINED_WORD_SPAN), at));
-    if (!word) break;
+    if (!word || DIGITS_ONLY.test(word[1])) break;
     joined = `${word[1]}_${joined}`;
     at -= word[0].length;
   }

@@ -334,7 +334,7 @@ describe('the count rule against master (#60)', () => {
     'sms2_tokens', 'logins_tokens', 'appsms_tokens', 'QResetTokens', 'sms/tokens', 'reset:sessions',
     // Other joiners (#64), a quoted word, a blank after the joiner, a longer chain.
     'sms|tokens', 'sms>tokens', 'sms,tokens', 'sms+tokens', 'sms@tokens', 'sms;tokens', 'sms~tokens', 'sms#tokens',
-    'sms&tokens', 'sms\\tokens', 'sms::tokens', 'sms//tokens', '"sms"/tokens', 'sms/ tokens', 'sms, tokens',
+    'sms&tokens', 'sms\\tokens', 'sms::tokens', 'sms//tokens', '"sms"/tokens', 'sms/ tokens',
     'sms/x/tokens', 'a|sms|sessions'];
   const SEPARATORS = ['=', ': ', ':', ' = ', '%3D', '": ', '":', "'=", ' -> ', ': |\n  '];
   const NUMBERS = ['7', '42', '4821', '58217'];
