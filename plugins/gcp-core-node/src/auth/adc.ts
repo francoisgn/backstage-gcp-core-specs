@@ -24,7 +24,7 @@ export function createAdcAuth(options: AdcAuthOptions = {}): GcpAuth {
     try {
       token = await googleAuth.getAccessToken();
     } catch (err) {
-      // The library's message when no ADC source exists: NO_ADC_FOUND, google-auth-library 9.15.1 build/src/auth/googleauth.js:56.
+      // The library's message when no ADC source exists: NO_ADC_FOUND, google-auth-library 11.3.4 build/src/auth/googleauth.js:44 (unchanged since 9.15.1; pinned by the contract test in adc.test.ts).
       if (/could not load the default credentials/i.test(String((err as Error)?.message))) {
         throw new GcpCoreError(
           'CONFIG_INVALID',
